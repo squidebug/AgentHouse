@@ -725,6 +725,17 @@ try {
   // The terminal that is up is marked, to tell afterwards that it is still that one: not taken down and put up again.
   const mark = (name) => stackOf(name).locator('.xterm').evaluate((element) => void (element.dataset.kept = 'yes'));
   const stillUp = async (name) => (await stackOf(name).locator('.xterm[data-kept="yes"]').count()) === 1;
+  // What moves has come to rest: the transitions under way are over (a pulse that never ends is not waited for).
+  // A drag is shot then: the composer opens for it, and a shot taken as soon as the landing shows is of that opening.
+  const atRest = () =>
+    page.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((moving) => moving.effect?.getComputedTiming().endTime !== Infinity)
+          .map((moving) => moving.finished.catch(() => {})),
+      ),
+    );
   /** A row of the tree dragged by hand to a point of the page: where it would land shows while it is held there. */
   const dragRow = async (title, to, held) => {
     await row(title).hover();
@@ -737,6 +748,7 @@ try {
   };
   await dragRow('ui-agents', { x: whole.x + whole.width / 2, y: whole.y + 24 }, async () => {
     await stackOf('ui-check').getByText('탭으로 추가', { exact: true }).waitFor({ timeout: 5000 });
+    await atRest();
     await page.screenshot({ path: path.join(out, 'tabs-drop-dark.png') });
   });
   const tabsOf = (name) => stackOf(name).getByRole('tablist', { name: '탭' });
@@ -760,6 +772,7 @@ try {
   await mark('ui-check');
   await dragRow('ui-agents', { x: whole.x + whole.width * 0.92, y: whole.y + whole.height / 2 }, async () => {
     await stackOf('ui-check').getByText('오른쪽에 열기', { exact: true }).waitFor({ timeout: 5000 });
+    await atRest();
     await page.screenshot({ path: path.join(out, 'split-drop-dark.png') });
   });
   await stackOf('ui-agents').locator('.xterm-screen').waitFor({ timeout: 10_000 });
