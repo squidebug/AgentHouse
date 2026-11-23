@@ -587,7 +587,19 @@ function toggle(map: Record<string, boolean>, id: string): Record<string, boolea
   return { ...map, [id]: !map[id] };
 }
 
+const FIELDS = Object.keys(initialWorkspace) as Array<keyof WorkspaceState>;
+
+/**
+ * The state after an action: the very same state when the action changed nothing in it (a click
+ * in the pane that takes the typing already, a list of sessions with nothing new for the panes),
+ * so whoever draws from it can tell at once that there is nothing to draw.
+ */
 export function reducer(state: WorkspaceState, action: Action, ctx: DropContext = { runningIds: [] }): WorkspaceState {
+  const next = reduce(state, action, ctx);
+  return FIELDS.every((field) => next[field] === state[field]) ? state : next;
+}
+
+function reduce(state: WorkspaceState, action: Action, ctx: DropContext): WorkspaceState {
   switch (action.type) {
     case 'open': {
       let next = open(state, action);
@@ -620,6 +632,7 @@ export function reducer(state: WorkspaceState, action: Action, ctx: DropContext 
       // A tab that takes the typing comes to the top of its stack.
       return state.panes.some((p) => p.id === action.paneId) ? settle({ ...state, active: action.paneId }) : state;
     case 'closePane': {
+      if (!state.panes.some((p) => p.id === action.paneId)) return state;
       const stack = stackOf(state, action.paneId);
       // The tab after it takes its place, else the one before; with none left, its stack goes too.
       const at = stack?.panes.indexOf(action.paneId) ?? -1;
@@ -658,9 +671,9 @@ export function reducer(state: WorkspaceState, action: Action, ctx: DropContext 
     case 'togglePane':
       return { ...state, paneOpen: toggle(state.paneOpen, action.id) };
     case 'setMode':
-      return { ...state, paneMode: { ...state.paneMode, [action.paneId]: action.mode } };
+      return state.paneMode[action.paneId] === action.mode ? state : { ...state, paneMode: { ...state.paneMode, [action.paneId]: action.mode } };
     case 'removeTarget':
-      return { ...state, targets: state.targets.filter((t) => t !== action.id) };
+      return state.targets.includes(action.id) ? { ...state, targets: state.targets.filter((t) => t !== action.id) } : state;
     case 'settleLink':
       return state.pending ? { ...state, pending: null } : state;
     case 'sync': {

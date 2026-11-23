@@ -291,3 +291,25 @@ test('hovering the same target twice keeps the same state object; another side o
   assert.notEqual(reducer(over, { type: 'dragOver', over: { ...left, side: 'top' } }, ctx), over);
   assert.deepEqual([sameDrop(left, { ...left }), sameDrop(left, { ...left, side: 'right' }), sameDrop(left, { type: 'tabs', id: 's1' }), sameDrop(left, { ...left, id: 's2' })], [true, false, false, false]);
 });
+
+test('an action that changes nothing gives the very same state', () => {
+  const state = run(initialWorkspace, { type: 'open', sessionId: 'a' }, { type: 'openNew', sessionId: 'b' }, { type: 'setMode', paneId: 'p2', mode: 'conversation' });
+  const same: Action[] = [
+    // A click in the pane that takes the typing already.
+    { type: 'focus', paneId: state.active! },
+    { type: 'open', sessionId: 'b' },
+    { type: 'setMode', paneId: 'p2', mode: 'conversation' },
+    { type: 'closePane', paneId: 'gone' },
+    { type: 'back', paneId: 'p1' },
+    { type: 'removeTarget', id: 'a' },
+    { type: 'settleLink' },
+    { type: 'clearOver' },
+    { type: 'dragEnd' },
+    { type: 'sync', sessionIds: ['a', 'b'], runningIds: ['a', 'b'] },
+  ];
+  for (const action of same) assert.equal(reducer(state, action, ctx), state, action.type);
+  // What does change is another state, and leaves the one before as it was.
+  const other = reducer(state, { type: 'focus', paneId: 'p1' }, ctx);
+  assert.notEqual(other, state);
+  assert.deepEqual([state.active, other.active], ['p2', 'p1']);
+});
