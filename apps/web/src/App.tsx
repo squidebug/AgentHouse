@@ -1,12 +1,11 @@
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Snackbar, Typography } from '@mui/material';
 import { useColorScheme } from '@mui/material/styles';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SessionInfo, StatusValue, ThemeMode } from '@agenthouse/protocol';
+import { useCallback, useEffect, useState } from 'react';
+import type { SessionInfo, ThemeMode } from '@agenthouse/protocol';
 import { useEnv } from './api/hooks';
 import { Composer } from './components/Composer';
 import { CopyCommand } from './components/CopyCommand';
 import { Dashboard } from './components/Dashboard';
-import { statusText } from './components/Details';
 import { Graph } from './components/Graph';
 import { LaunchDialog } from './components/LaunchDialog';
 import { PaneGrid } from './components/PaneGrid';
@@ -15,25 +14,19 @@ import { TopBar } from './components/TopBar';
 import { Usage } from './components/Usage';
 import { t } from './strings';
 import { v } from './theme/tokens';
+import { useAnnouncements } from './workspace/announce';
 import { loadScreen, saveScreen, type Screen } from './workspace/dashboard';
-import { finished, loadNotifyDone, saveNotifyDone, statusesOf } from './workspace/notify';
+import { loadNotifyDone, saveNotifyDone } from './workspace/notify';
 import { problem, requests } from './workspace/requests';
-import { isModeShortcut, paneModes, shownMode, switchedMode } from './workspace/state';
-import { dispatch, launched, live, onSessions, startPage, workspace } from './workspace/stores';
+import { useModeShortcut } from './workspace/shortcut';
+import { dispatch, launched, live, startPage } from './workspace/stores';
 import { useLive, useStore } from './workspace/use';
 
 export function App() {
   const { mode, systemMode, setMode } = useColorScheme();
   const resolved: ThemeMode = (mode === 'system' ? systemMode : mode) === 'dark' ? 'dark' : 'light';
   const { env, loading: envLoading, refresh: refreshEnv } = useEnv();
-  // What to do with every session list as it arrives; set further down, once what it needs is there.
-  const arrived = useRef<(list: SessionInfo[]) => void>(() => {});
-  useEffect(() => onSessions((list) => arrived.current(list)), []);
-  // The server is listened to, and the layout kept for a reload, for as long as the workspace is up.
-  useEffect(() => startPage(), []);
   const connected = useLive((all) => all.connected);
-  // Sessions waiting for an approval or an answer.
-  const asking = useLive((all) => all.asking);
   // Where sessions ran before, the latest first: what the launcher offers for a new one.
   const folders = useLive((all) => all.folders);
 
@@ -56,71 +49,13 @@ export function App() {
     setScreen('workspace');
   }, []);
 
-
-  // Sessions waiting for an approval or an answer are counted in the tab title and on the bell, and
-  // announced by a notification while the tab is in the background.
-  useEffect(() => {
-    document.title = asking.length ? `(${asking.length}) ${t.appName}` : t.appName;
-  }, [asking.length]);
-  // One notification per session: the next takes the place of the last one, closed first so that it shows again.
-  const notes = useRef(new Map<string, Notification>());
-  const announce = useCallback(
-    (session: SessionInfo, body: string) => {
-      if (document.visibilityState === 'visible' || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
-      notes.current.get(session.id)?.close();
-      const note = new Notification(session.title, { body, tag: session.id });
-      notes.current.set(session.id, note);
-      note.onclick = () => {
-        window.focus();
-        openSession(session.id);
-        note.close();
-      };
-    },
-    [openSession],
-  );
-  const announced = useRef(new Map<string, number>());
-  useEffect(() => {
-    for (const session of asking) {
-      if (announced.current.get(session.id) === session.status.at) continue;
-      announced.current.set(session.id, session.status.at);
-      announce(session, statusText(session.status));
-    }
-  }, [asking, announce]);
-
-  // Finished work is announced the same way, for a user who asked for that (the bell's switch). Told
-  // from one list to the next as they arrive, not from what is drawn, which may skip a list.
+  // Who waits for the user is announced while they look elsewhere, and with the bell's switch on,
+  // work that ended. Listening before the server is, so that no list is missed.
   const [notifyDone, setNotifyDone] = useState(() => loadNotifyDone());
-  const statuses = useRef(new Map<string, StatusValue>());
-  arrived.current = (list) => {
-    const done = finished(statuses.current, list);
-    statuses.current = statusesOf(list);
-    if (!notifyDone) return;
-    // How it ended, when not simply done: 오류 · rate_limit, 대기 · 중단됨.
-    for (const session of done) announce(session, session.status.error || session.status.reason ? statusText(session.status) : t.workDone);
-  };
-
-  // Ctrl+`: the active pane between its terminal and its conversation, from anywhere on the page.
-  // Taken before the terminal sees it, so it never reaches the CLI.
-  const shown = useRef(screen);
-  shown.current = screen;
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      // Under another screen no pane is in sight to switch.
-      if (!isModeShortcut(event) || shown.current !== 'workspace') return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.repeat) return;
-      const now = workspace.get();
-      const pane = now.panes.find((p) => p.id === now.active);
-      const session = pane ? live.get().byId.get(pane.sessionId) : undefined;
-      if (!pane || !session) return;
-      const modes = paneModes(pane, session);
-      const next = switchedMode(shownMode(now.paneMode[pane.id], modes), modes);
-      if (next) dispatch({ type: 'setMode', paneId: pane.id, mode: next });
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
+  useAnnouncements(notifyDone, openSession);
+  // The server is listened to, and the layout kept for a reload, for as long as the workspace is up.
+  useEffect(() => startPage(), []);
+  useModeShortcut(screen === 'workspace');
 
   const noCli = env?.messages.find((m) => m.id === 'ENV_NO_CLI');
 
