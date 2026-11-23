@@ -1,6 +1,6 @@
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Snackbar, Typography } from '@mui/material';
 import { useColorScheme } from '@mui/material/styles';
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DelegationInfo, LinkKind, SessionInfo, StatusValue, ThemeMode } from '@agenthouse/protocol';
 import { api, RequestError } from './api/client';
 import { useEnv } from './api/hooks';
@@ -19,9 +19,9 @@ import { v } from './theme/tokens';
 import { loadScreen, saveScreen, type Screen } from './workspace/dashboard';
 import { makeDnd } from './workspace/dnd';
 import { finished, loadNotifyDone, saveNotifyDone, statusesOf } from './workspace/notify';
-import { isModeShortcut, loadWorkspace, paneModes, reducer, saveWorkspace, shownMode, switchedMode, type Action, type DropContext, type WorkspaceState } from './workspace/state';
-import { launched, onSessions, startPage } from './workspace/stores';
-import { useLive } from './workspace/use';
+import { isModeShortcut, paneModes, shownMode, switchedMode } from './workspace/state';
+import { dispatch, launched, live, onSessions, startPage, workspace } from './workspace/stores';
+import { useLive, useWorkspace } from './workspace/use';
 
 export function App() {
   const { mode, systemMode, setMode } = useColorScheme();
@@ -30,21 +30,15 @@ export function App() {
   // What to do with every session list as it arrives; set further down, once what it needs is there.
   const arrived = useRef<(list: SessionInfo[]) => void>(() => {});
   useEffect(() => onSessions((list) => arrived.current(list)), []);
-  // The server is listened to for as long as the workspace is up.
+  // The server is listened to, and the layout kept for a reload, for as long as the workspace is up.
   useEffect(() => startPage(), []);
-  const { sessions, byId, limits, links, delegations, external, connected, loaded, asking, folders, delegates, drop } = useLive((all) => all);
+  const { sessions, byId, limits, links, delegations, external, connected, asking, folders, delegates, drop } = useLive((all) => all);
+  const state = useWorkspace((all) => all);
 
   const [launchOpen, setLaunchOpen] = useState(false);
   const [ending, setEnding] = useState<SessionInfo | null>(null);
   // Ended sessions to take off the list at once, after a yes.
   const [removing, setRemoving] = useState<{ open: boolean; list: SessionInfo[] }>({ open: false, list: [] });
-
-  const ctxRef = useRef<DropContext>({ runningIds: [] });
-  const [state, dispatch] = useReducer((s: WorkspaceState, a: Action) => reducer(s, a, ctxRef.current), undefined, () => loadWorkspace());
-
-  const { panes, stacks, layout, active, nextPane, paneMode } = state;
-  // Only what a reload brings back is saved, so only a change of that saves.
-  useEffect(() => saveWorkspace(state), [panes, stacks, layout, active, nextPane, paneMode]);
 
   // What shows under the top bar: the workspace, or another screen laid over it (the dashboard, the graph, the plan's usage).
   const [screen, setScreen] = useState<Screen>(() => loadScreen());
@@ -65,13 +59,6 @@ export function App() {
   const byIdRef = useRef(byId);
   byIdRef.current = byId;
   const sessionById = useCallback((id: string) => byIdRef.current.get(id), []);
-  ctxRef.current = drop;
-
-  useEffect(() => {
-    // Until the first list arrives, every restored pane would look like a removed session.
-    if (!loaded) return;
-    dispatch({ type: 'sync', sessionIds: sessions.map((s) => s.id), runningIds: drop.runningIds });
-  }, [sessions, loaded]);
 
   // Sessions waiting for an approval or an answer are counted in the tab title and on the bell, and
   // announced by a notification while the tab is in the background.
@@ -117,18 +104,18 @@ export function App() {
 
   // Ctrl+`: the active pane between its terminal and its conversation, from anywhere on the page.
   // Taken before the terminal sees it, so it never reaches the CLI.
-  const latest = useRef({ state, byId, screen });
-  latest.current = { state, byId, screen };
+  const shown = useRef(screen);
+  shown.current = screen;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // Under another screen no pane is in sight to switch.
-      if (!isModeShortcut(event) || latest.current.screen !== 'workspace') return;
+      if (!isModeShortcut(event) || shown.current !== 'workspace') return;
       event.preventDefault();
       event.stopPropagation();
       if (event.repeat) return;
-      const { state: now, byId: known } = latest.current;
+      const now = workspace.get();
       const pane = now.panes.find((p) => p.id === now.active);
-      const session = pane ? known.get(pane.sessionId) : undefined;
+      const session = pane ? live.get().byId.get(pane.sessionId) : undefined;
       if (!pane || !session) return;
       const modes = paneModes(pane, session);
       const next = switchedMode(shownMode(now.paneMode[pane.id], modes), modes);
@@ -150,7 +137,7 @@ export function App() {
   const onDeliver = useCallback((task: DelegationInfo, header: string) => void api.deliver(task.id, header).catch(failed(t.failure.deliver)), [failed]);
   const onLink = useCallback((childId: string, parentId: string | null, kind?: LinkKind) => void api.link(childId, parentId, kind).catch(failed(t.failure.link)), [failed]);
   // What a drop asks of the server is asked the way a button or a menu asks the same.
-  const dnd = makeDnd(state, dispatch, ctxRef.current, { onUnlink: (childId) => onLink(childId, null), onDelegate });
+  const dnd = makeDnd(state, dispatch, drop, { onUnlink: (childId) => onLink(childId, null), onDelegate });
 
   const endSession = async (session: SessionInfo) => {
     setEnding(null);

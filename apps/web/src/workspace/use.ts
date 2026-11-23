@@ -2,8 +2,9 @@
 // and is drawn again when that piece changes and for nothing else.
 import { useRef, useSyncExternalStore } from 'react';
 import type { Live } from './live';
+import type { WorkspaceState } from './state';
 import type { Store } from './store';
-import { live } from './stores';
+import { live, workspace } from './stores';
 
 /**
  * The piece of a store that `select` reads. What `select` makes anew each time (a list, an object)
@@ -21,3 +22,6 @@ export function useStore<S, T>(store: Store<S>, select: (state: S) => T, same: (
 
 /** A piece of what the server tells the page. */
 export const useLive = <T>(select: (live: Live) => T, same?: (a: T, b: T) => boolean): T => useStore(live, select, same);
+
+/** A piece of the workspace. */
+export const useWorkspace = <T>(select: (state: WorkspaceState) => T, same?: (a: T, b: T) => boolean): T => useStore(workspace, select, same);
