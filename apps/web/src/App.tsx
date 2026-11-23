@@ -1,9 +1,9 @@
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Snackbar, Typography } from '@mui/material';
 import { useColorScheme } from '@mui/material/styles';
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { isAsking, takesInput, type DelegationInfo, type LinkKind, type SessionInfo, type StatusValue, type ThemeMode } from '@agenthouse/protocol';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import type { DelegationInfo, LinkKind, SessionInfo, StatusValue, ThemeMode } from '@agenthouse/protocol';
 import { api, RequestError } from './api/client';
-import { useEnv, useSessions } from './api/hooks';
+import { useEnv } from './api/hooks';
 import { Composer } from './components/Composer';
 import { CopyCommand } from './components/CopyCommand';
 import { Dashboard } from './components/Dashboard';
@@ -19,8 +19,9 @@ import { v } from './theme/tokens';
 import { loadScreen, saveScreen, type Screen } from './workspace/dashboard';
 import { makeDnd } from './workspace/dnd';
 import { finished, loadNotifyDone, saveNotifyDone, statusesOf } from './workspace/notify';
-import { delegatesOf, parentsOf } from './workspace/tree';
 import { isModeShortcut, loadWorkspace, paneModes, reducer, saveWorkspace, shownMode, switchedMode, type Action, type DropContext, type WorkspaceState } from './workspace/state';
+import { launched, onSessions, startPage } from './workspace/stores';
+import { useLive } from './workspace/use';
 
 export function App() {
   const { mode, systemMode, setMode } = useColorScheme();
@@ -28,10 +29,11 @@ export function App() {
   const { env, loading: envLoading, refresh: refreshEnv } = useEnv();
   // What to do with every session list as it arrives; set further down, once what it needs is there.
   const arrived = useRef<(list: SessionInfo[]) => void>(() => {});
-  const { sessions, limits, links, delegations, external, connected, loaded } = useSessions((list) => arrived.current(list));
+  useEffect(() => onSessions((list) => arrived.current(list)), []);
+  // The server is listened to for as long as the workspace is up.
+  useEffect(() => startPage(), []);
+  const { sessions, byId, limits, links, delegations, external, connected, loaded, asking, folders, delegates, drop } = useLive((all) => all);
 
-  // Sessions launched from this tab, until the live list includes them.
-  const [launched, setLaunched] = useState<Record<string, SessionInfo>>({});
   const [launchOpen, setLaunchOpen] = useState(false);
   const [ending, setEnding] = useState<SessionInfo | null>(null);
   // Ended sessions to take off the list at once, after a yes.
@@ -58,40 +60,21 @@ export function App() {
     setScreen('workspace');
   }, []);
 
-  const byId = useMemo(() => {
-    const map = new Map<string, SessionInfo>(Object.entries(launched));
-    for (const s of sessions) map.set(s.id, s);
-    return map;
-  }, [sessions, launched]);
   // One function for as long as the page lives, reading the newest list: nothing is redrawn just because
   // the list was replaced. Whoever shows a session is redrawn with it anyway.
   const byIdRef = useRef(byId);
   byIdRef.current = byId;
   const sessionById = useCallback((id: string) => byIdRef.current.get(id), []);
-  // Where sessions ran before, the latest first: what the launcher offers for a new one.
-  const folders = useMemo(() => [...new Set([...byId.values()].sort((a, b) => b.startedAt - a.startedAt).map((s) => s.cwd))], [byId]);
-  const runningIds = [...byId.values()].filter(takesInput).map((s) => s.id);
-  const delegates = delegatesOf([...byId.values()], links);
-  const externalIds = [...byId.values()].filter((s) => s.external).map((s) => s.id);
-  ctxRef.current = { runningIds, parents: parentsOf([...byId.values()], links), delegates, externalIds };
-
-  useEffect(() => {
-    const listed = new Set(sessions.map((s) => s.id));
-    setLaunched((current) => {
-      const pending = Object.fromEntries(Object.entries(current).filter(([id]) => !listed.has(id)));
-      return Object.keys(pending).length === Object.keys(current).length ? current : pending;
-    });
-  }, [sessions]);
+  ctxRef.current = drop;
 
   useEffect(() => {
     // Until the first list arrives, every restored pane would look like a removed session.
     if (!loaded) return;
-    dispatch({ type: 'sync', sessionIds: [...byId.keys()], runningIds: [...byId.values()].filter(takesInput).map((s) => s.id) });
-  }, [byId, loaded]);
+    dispatch({ type: 'sync', sessionIds: sessions.map((s) => s.id), runningIds: drop.runningIds });
+  }, [sessions, loaded]);
 
-  // Sessions waiting for an approval or an answer: counted in the tab title and on the bell, and
+  // Sessions waiting for an approval or an answer are counted in the tab title and on the bell, and
   // announced by a notification while the tab is in the background.
-  const asking = useMemo(() => sessions.filter((s) => isAsking(s.status.value)), [sessions]);
   useEffect(() => {
     document.title = asking.length ? `(${asking.length}) ${t.appName}` : t.appName;
   }, [asking.length]);
@@ -228,7 +211,7 @@ export function App() {
           }}
         >
           <SessionTree
-            sessions={[...byId.values()]}
+            sessions={sessions}
             links={links}
             onLink={onLink}
             state={state}
@@ -286,8 +269,8 @@ export function App() {
         {screen !== 'workspace' && (
           // Over the workspace, with the page's own face: whatever lies under it is covered.
           <Box sx={{ position: 'absolute', inset: 0, overflowY: 'auto', scrollbarWidth: 'thin', bgcolor: v.bg }}>
-            {screen === 'dashboard' && <Dashboard sessions={[...byId.values()]} links={links} limits={limits} onOpen={openSession} onNew={() => setLaunchOpen(true)} />}
-            {screen === 'graph' && <Graph sessions={[...byId.values()]} links={links} delegations={delegations} onOpen={openSession} onOpenAgent={openAgent} />}
+            {screen === 'dashboard' && <Dashboard sessions={sessions} links={links} limits={limits} onOpen={openSession} onNew={() => setLaunchOpen(true)} />}
+            {screen === 'graph' && <Graph sessions={sessions} links={links} delegations={delegations} onOpen={openSession} onOpenAgent={openAgent} />}
             {screen === 'usage' && <Usage limits={limits} />}
           </Box>
         )}
@@ -300,7 +283,7 @@ export function App() {
         mode={resolved}
         onClose={() => setLaunchOpen(false)}
         onLaunched={(session) => {
-          setLaunched((current) => ({ ...current, [session.id]: session }));
+          launched(session);
           dispatch({ type: 'openNew', sessionId: session.id });
           // Started from the dashboard too, a new session shows where it is worked with.
           setScreen('workspace');
