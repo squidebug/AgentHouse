@@ -451,7 +451,7 @@ export const PaneStack = memo(function PaneStack({ stackId, tabs, theme, windows
       </Box>
       {open && (
         <Box sx={{ px: '8px' }}>
-          <Details items={agent ? agentDetails(agent, session.agents, session) : sessionDetails(session)} />
+          <Details items={agent ? () => agentDetails(agent, session.agents, session) : sessionDetails(session)} running={agent?.endedAt === null} />
         </Box>
       )}
       <DelegateChips delegates={delegates} />

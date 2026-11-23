@@ -107,7 +107,7 @@ const AgentRow = memo(function AgentRow({ session, agent, depth, shown, current 
         </IconButton>
       </Box>
       <Collapse in={open} unmountOnExit>
-        <Details page items={() => agentDetails(agent, session.agents, session)} inset={22 + depth * INDENT} />
+        <Details page items={() => agentDetails(agent, session.agents, session)} inset={22 + depth * INDENT} running={agent.endedAt === null} />
       </Collapse>
     </Box>
   );
@@ -150,13 +150,15 @@ interface WorkRowProps {
   /** Over: its title steps back, like an ended session's. */
   quiet: boolean;
   details: () => Detail[];
+  /** Its details say how long it has run, and it still runs. */
+  running?: boolean;
 }
 
 /**
  * Something a session left running or set for later, under it like a sub-agent. There is nothing of
  * its own to show in a pane, so the row neither drags nor opens one: it opens its details.
  */
-function WorkRow({ id, depth, icon, title, subtitle, quiet, details }: WorkRowProps) {
+function WorkRow({ id, depth, icon, title, subtitle, quiet, details, running = false }: WorkRowProps) {
   const open = useRowOpen(id);
   return (
     <Box>
@@ -185,7 +187,7 @@ function WorkRow({ id, depth, icon, title, subtitle, quiet, details }: WorkRowPr
         </ButtonBase>
       </Box>
       <Collapse in={open} unmountOnExit>
-        <Details page items={details} inset={22 + depth * INDENT} />
+        <Details page items={details} inset={22 + depth * INDENT} running={running} />
       </Collapse>
     </Box>
   );
@@ -209,6 +211,7 @@ function WorkRows({ session, depth }: { session: SessionInfo; depth: number }) {
           subtitle={[taskType(task), taskNote(task)].filter(Boolean).join(' · ')}
           quiet={!isTaskRunning(task)}
           details={() => taskDetails(task)}
+          running={task.endedAt === null}
           depth={depth}
         />
       ))}

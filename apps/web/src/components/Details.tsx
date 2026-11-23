@@ -5,6 +5,7 @@ import { v } from '../theme/tokens';
 import { elapsedMs } from '../workspace/agents';
 import { clock, scheduleText, taskElapsedMs, taskStatusText, taskType } from '../workspace/background';
 import { compactCount, duration, modelName } from '../workspace/conversation';
+import { useNow } from './now';
 import { PathText } from './PathText';
 
 export interface Detail {
@@ -181,8 +182,25 @@ const LABEL_PX = 64;
  * costs nothing while it is shut. `page` is for the tree, where it lies on the
  * page between two rows: the page's fill, and clear of the row above (a card
  * has a shadow), with the next row keeping its own distance.
+ *
+ * `running`: it says how long something has run that still runs. Nothing else
+ * draws it again while that thing keeps still, so it asks again every second
+ * for as long as it shows (`items` as a function).
  */
-export function Details({ items, children, inset = 0, page = false }: { items: Detail[] | (() => Detail[]); children?: React.ReactNode; inset?: number; page?: boolean }) {
+export function Details({
+  items,
+  children,
+  inset = 0,
+  page = false,
+  running = false,
+}: {
+  items: Detail[] | (() => Detail[]);
+  children?: React.ReactNode;
+  inset?: number;
+  page?: boolean;
+  running?: boolean;
+}) {
+  useNow(running ? 1000 : null);
   const list = typeof items === 'function' ? items() : items;
   return (
     <Box
