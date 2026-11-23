@@ -1,14 +1,14 @@
 import { Box, IconButton, InputBase, Tooltip, Typography } from '@mui/material';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { takesInput, type SessionInfo } from '@agenthouse/protocol';
 import { api } from '../api/client';
 import { t } from '../strings';
 import { motion, v } from '../theme/tokens';
 import { composerOpen, summarizeSend, type SendResult } from '../workspace/compose';
-import { isOver } from '../workspace/dnd';
-import { paneModes, shownMode, type Action, type WorkspaceState } from '../workspace/state';
-import { dnd } from '../workspace/stores';
-import { useCanDrop } from '../workspace/use';
+import { paneModes, shownMode } from '../workspace/state';
+import { sameList } from '../workspace/store';
+import { dispatch, dnd } from '../workspace/stores';
+import { useCanDrop, useIsOver, useLive, useSession, useWorkspace } from '../workspace/use';
 import { CloseIcon, DelegateIcon, SendIcon } from './icons';
 import { StatusIcon } from './StatusIcon';
 
@@ -34,17 +34,11 @@ const reveal = (shown: boolean, space: 'mr' | 'ml') => ({
   animation: `ah-reveal ${EASE}`,
 });
 
-interface Props {
-  state: WorkspaceState;
-  dispatch: (action: Action) => void;
-  sessionById: (id: string) => SessionInfo | undefined;
-  /** Receives the message when nothing was dropped on the composer. */
-  activeSession: SessionInfo | undefined;
-  /** The session each delegated session works for: such a recipient can get the text as work from it. */
-  delegates: Record<string, string>;
-}
-
-export function Composer({ state, dispatch, sessionById, activeSession, delegates }: Props) {
+/**
+ * Text for one session or several. Drawn again when what it sends to changes (the sessions dropped
+ * on it, the pane that takes the typing and its session): not with every status any session reports.
+ */
+export const Composer = memo(function Composer() {
   const [draft, setDraft] = useState('');
   // Sessions that have this text already (sent, or left in their input): a resend skips them, the active one too.
   const [got, setGot] = useState<string[]>([]);
@@ -59,13 +53,23 @@ export function Composer({ state, dispatch, sessionById, activeSession, delegate
     return () => clearTimeout(timer);
   }, [notice, draft]);
 
-  const explicit = state.targets.map(sessionById).filter((s): s is SessionInfo => Boolean(s) && !got.includes(s!.id));
-  const implicit = !state.targets.length && activeSession && takesInput(activeSession) && !got.includes(activeSession.id) ? activeSession : undefined;
+  // The sessions dropped on it, as they are now.
+  const targets = useWorkspace((state) => state.targets);
+  const dropped = useLive((all) => targets.map((id) => all.byId.get(id)), sameList);
+  // The pane that takes the typing: its session receives the message when nothing was dropped on the composer.
+  const activePane = useWorkspace((state) => state.panes.find((p) => p.id === state.active));
+  const activeSession = useSession(activePane?.sessionId);
+  const chosen = useWorkspace((state) => (activePane ? state.paneMode[activePane.id] : undefined));
+  // The session each delegated session works for: such a recipient can get the text as work from it.
+  const delegates = useLive((all) => all.delegates);
+  const explicit = dropped.filter((s): s is SessionInfo => Boolean(s) && !got.includes(s!.id));
+  const implicit = !targets.length && activeSession && takesInput(activeSession) && !got.includes(activeSession.id) ? activeSession : undefined;
   const recipients = implicit ? [implicit] : explicit;
   const target = { type: 'composer' as const };
-  const acceptsDrop = useCanDrop(target) && state.drag?.kind === 'session';
-  const activePane = state.panes.find((p) => p.id === state.active);
-  const terminal = !activePane || !activeSession || shownMode(state.paneMode[activePane.id], paneModes(activePane, activeSession)) === 'terminal';
+  const draggingSession = useWorkspace((state) => state.drag?.kind === 'session');
+  const acceptsDrop = useCanDrop(target) && draggingSession;
+  const over = useIsOver(target);
+  const terminal = !activePane || !activeSession || shownMode(chosen, paneModes(activePane, activeSession)) === 'terminal';
   const open = composerOpen({ focused, draft, recipients: explicit.length, dropping: acceptsDrop, terminal, canSend: Boolean(implicit) });
   // A recipient delegated under another session can take the text as work from that session.
   const canDelegate = recipients.some((s) => delegates[s.id]);
@@ -123,7 +127,7 @@ export function Composer({ state, dispatch, sessionById, activeSession, delegate
           borderRadius: '16px',
           // Open, it is a card in use, as high as the pane that takes the typing; folded, only its field is left, on the page.
           bgcolor: open ? v.surface : 'transparent',
-          boxShadow: `0 0 0 2px ${isOver(state, target) ? v.primary : 'transparent'}${open ? `, ${v.shadow2}` : ''}`,
+          boxShadow: `0 0 0 2px ${over ? v.primary : 'transparent'}${open ? `, ${v.shadow2}` : ''}`,
           transition: `padding ${EASE}, background-color ${EASE}, box-shadow ${EASE}`,
         }}
       >
@@ -251,4 +255,4 @@ export function Composer({ state, dispatch, sessionById, activeSession, delegate
       {notice && <Typography sx={{ mt: 0.5, px: 1, fontSize: 12, lineHeight: '16px', color: v.on2 }}>{notice}</Typography>}
     </Box>
   );
-}
+});

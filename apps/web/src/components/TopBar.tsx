@@ -1,9 +1,11 @@
 import { Badge, Box, Button, ButtonBase, IconButton, Menu, MenuItem, Popover, Tooltip, Typography } from '@mui/material';
 import { useState } from 'react';
-import type { AccountLimits, EnvReport, SessionInfo, ThemeMode, Vendor } from '@agenthouse/protocol';
+import type { EnvReport, ThemeMode, Vendor } from '@agenthouse/protocol';
 import { chooseLang, lang, LANG_MARKS, LANG_NAMES, LANGS, t } from '../strings';
 import { v } from '../theme/tokens';
 import { SCREENS, type Screen } from '../workspace/dashboard';
+import { requests } from '../workspace/requests';
+import { useLive } from '../workspace/use';
 import { CliDialog, CliRows } from './CliChoice';
 import { CopyCommand } from './CopyCommand';
 import { MoonIcon, PulseIcon, SunIcon } from './icons';
@@ -15,24 +17,25 @@ interface Props {
   /** What shows under the bar (the workspace, the dashboard, the graph, the plan's usage), and the switch between them. */
   screen: Screen;
   onScreen: (screen: Screen) => void;
-  limits: AccountLimits[];
   env: EnvReport | null;
   envLoading: boolean;
   refreshEnv: () => void;
   mode: ThemeMode;
   onToggleMode: () => void;
-  /** Sessions waiting for an approval or an answer, and how to show one. */
-  waiting: SessionInfo[];
+  /** Shows a session that waits for an approval or an answer. */
   onOpenSession: (sessionId: string) => void;
   notifyDone: boolean;
   onNotifyDone: (on: boolean) => void;
-  external: boolean;
-  onExternal: (on: boolean) => void;
 }
 
 const LEVEL_COLOR = { error: v.error, warn: v.warn, info: v.on2 } as const;
 
-export function TopBar({ screen, onScreen, limits, env, envLoading, refreshEnv, mode, onToggleMode, waiting, onOpenSession, notifyDone, onNotifyDone, external, onExternal }: Props) {
+export function TopBar({ screen, onScreen, env, envLoading, refreshEnv, mode, onToggleMode, onOpenSession, notifyDone, onNotifyDone }: Props) {
+  const limits = useLive((all) => all.limits);
+  // Sessions waiting for an approval or an answer.
+  const waiting = useLive((all) => all.asking);
+  // Whether the sessions started outside AgentHouse are watched. The server keeps it and tells every page: the switch moves when that comes back.
+  const external = useLive((all) => all.external);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [choosing, setChoosing] = useState<Vendor | null>(null);
   const [speaking, setSpeaking] = useState<HTMLElement | null>(null);
@@ -56,7 +59,7 @@ export function TopBar({ screen, onScreen, limits, env, envLoading, refreshEnv, 
       </Box>
       <Box sx={{ flex: 1 }} />
       <LimitsChip limits={limits} />
-      <Notifications waiting={waiting} onOpen={onOpenSession} notifyDone={notifyDone} onNotifyDone={onNotifyDone} external={external} onExternal={onExternal} />
+      <Notifications waiting={waiting} onOpen={onOpenSession} notifyDone={notifyDone} onNotifyDone={onNotifyDone} external={external} onExternal={requests.watchExternal} />
       <Tooltip title={t.environment}>
         <IconButton aria-label={t.environment} onClick={(event) => setAnchor(event.currentTarget)} sx={{ width: 40, height: 40 }}>
           <Badge variant="dot" color="warning" invisible={!attention}>

@@ -4,6 +4,7 @@ import type { AccountLimits } from '@agenthouse/protocol';
 import { api } from '../api/client';
 import { t } from '../strings';
 import { v } from '../theme/tokens';
+import { useLive } from '../workspace/use';
 import { askedSince, dayStart, daysOf, frameOf, inFrame, openWindow, paceOf, shareAt, toldBy, usedByDay, windowsOf, withLive, type Frame, type UsageWindow, type WindowKind } from '../workspace/usage';
 import { Gauge, resetText, tone } from './LimitsChip';
 import { useNow } from './now';
@@ -425,7 +426,8 @@ const VIEWS = ['chart', 'table'] as const;
  * what each day took of the weekly one. On the left of each what it stands at now, on the right how
  * it went, as a graph or as the same in rows.
  */
-export function Usage({ limits }: { limits: AccountLimits[] }) {
+export function Usage() {
+  const limits = useLive((all) => all.limits);
   const now = useNow(TICK_MS);
   const [view, setView] = useState<(typeof VIEWS)[number]>('chart');
   // The time pointed at, and which of the two graphs over time the pointer is over.

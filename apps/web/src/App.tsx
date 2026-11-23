@@ -20,7 +20,7 @@ import { finished, loadNotifyDone, saveNotifyDone, statusesOf } from './workspac
 import { problem, requests } from './workspace/requests';
 import { isModeShortcut, paneModes, shownMode, switchedMode } from './workspace/state';
 import { dispatch, launched, live, onSessions, startPage, workspace } from './workspace/stores';
-import { useLive, useStore, useWorkspace } from './workspace/use';
+import { useLive, useStore } from './workspace/use';
 
 export function App() {
   const { mode, systemMode, setMode } = useColorScheme();
@@ -31,8 +31,11 @@ export function App() {
   useEffect(() => onSessions((list) => arrived.current(list)), []);
   // The server is listened to, and the layout kept for a reload, for as long as the workspace is up.
   useEffect(() => startPage(), []);
-  const { sessions, byId, limits, links, delegations, external, connected, asking, folders, delegates } = useLive((all) => all);
-  const state = useWorkspace((all) => all);
+  const connected = useLive((all) => all.connected);
+  // Sessions waiting for an approval or an answer.
+  const asking = useLive((all) => all.asking);
+  // Where sessions ran before, the latest first: what the launcher offers for a new one.
+  const folders = useLive((all) => all.folders);
 
   const [launchOpen, setLaunchOpen] = useState(false);
   const [ending, setEnding] = useState<SessionInfo | null>(null);
@@ -53,11 +56,6 @@ export function App() {
     setScreen('workspace');
   }, []);
 
-  // One function for as long as the page lives, reading the newest list: nothing is redrawn just because
-  // the list was replaced. Whoever shows a session is redrawn with it anyway.
-  const byIdRef = useRef(byId);
-  byIdRef.current = byId;
-  const sessionById = useCallback((id: string) => byIdRef.current.get(id), []);
 
   // Sessions waiting for an approval or an answer are counted in the tab title and on the bell, and
   // announced by a notification while the tab is in the background.
@@ -124,8 +122,6 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
 
-  const activePane = state.panes.find((p) => p.id === state.active);
-  const activeSession = activePane ? byId.get(activePane.sessionId) : undefined;
   const noCli = env?.messages.find((m) => m.id === 'ENV_NO_CLI');
 
   // What the server refused or could not do, said for a moment.
@@ -153,22 +149,17 @@ export function App() {
       <TopBar
         screen={screen}
         onScreen={setScreen}
-        limits={limits}
         env={env}
         envLoading={envLoading}
         refreshEnv={() => refreshEnv().catch(() => {})}
         mode={resolved}
         onToggleMode={() => setMode(resolved === 'dark' ? 'light' : 'dark')}
-        waiting={asking}
         onOpenSession={openSession}
         notifyDone={notifyDone}
         onNotifyDone={(on) => {
           setNotifyDone(on);
           saveNotifyDone(on);
         }}
-        external={external}
-        // The server keeps it and tells every page: the switch moves when that comes back.
-        onExternal={requests.watchExternal}
       />
 
       {(!connected || noCli) && (
@@ -218,15 +209,15 @@ export function App() {
             }}
           >
             <PaneGrid mode={resolved} windowsBuild={env?.windowsBuild ?? null} onNew={openLauncher} />
-            <Composer state={state} dispatch={dispatch} sessionById={sessionById} activeSession={activeSession} delegates={delegates} />
+            <Composer />
           </Box>
         </Box>
         {screen !== 'workspace' && (
           // Over the workspace, with the page's own face: whatever lies under it is covered.
           <Box sx={{ position: 'absolute', inset: 0, overflowY: 'auto', scrollbarWidth: 'thin', bgcolor: v.bg }}>
-            {screen === 'dashboard' && <Dashboard sessions={sessions} links={links} limits={limits} onOpen={openSession} onNew={() => setLaunchOpen(true)} />}
-            {screen === 'graph' && <Graph sessions={sessions} links={links} delegations={delegations} onOpen={openSession} onOpenAgent={openAgent} />}
-            {screen === 'usage' && <Usage limits={limits} />}
+            {screen === 'dashboard' && <Dashboard onOpen={openSession} onNew={openLauncher} />}
+            {screen === 'graph' && <Graph onOpen={openSession} onOpenAgent={openAgent} />}
+            {screen === 'usage' && <Usage />}
           </Box>
         )}
       </Box>

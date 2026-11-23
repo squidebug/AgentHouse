@@ -1,12 +1,13 @@
 import { Box, ButtonBase, Typography } from '@mui/material';
 import { useMemo, useState, type ReactNode } from 'react';
-import { isAgentBusy, type ConversationTurn, type DelegationInfo, type SessionInfo, type SessionLink } from '@agenthouse/protocol';
+import { isAgentBusy, type ConversationTurn, type DelegationInfo } from '@agenthouse/protocol';
 import { useTurns } from '../api/conversation';
 import { t } from '../strings';
 import { motion, v } from '../theme/tokens';
 import { scheduleText, scheduleTitle, taskNote, taskTitle, taskType } from '../workspace/background';
 import { agentBars, ago, place, sessionBars, timeWindow, type Bar } from '../workspace/flow';
 import { forest, isBusy, layout, related, rowsOf, taskBars, toneOf, type GraphFilter, type GraphFolder, type GraphNode, type Layout, type Placed, type Sizes, type Tone } from '../workspace/graph';
+import { useLive } from '../workspace/use';
 import { AgentSubtitle, agentTitle, ExternalMark, SessionSubtitle } from './Details';
 import { Axis, BAR_SX, Legend } from './FlowView';
 import { ChevronIcon, ClockIcon, DelegateIcon, LinkIcon } from './icons';
@@ -324,9 +325,6 @@ const FILTERS: ReadonlyArray<readonly [GraphFilter, string]> = [
 ];
 
 interface Props {
-  sessions: SessionInfo[];
-  links: SessionLink[];
-  delegations: DelegationInfo[];
   /** Shows a session in the workspace, or one of its sub-agents in its flow there. */
   onOpen: (sessionId: string) => void;
   onOpenAgent: (sessionId: string, agentId: string) => void;
@@ -337,7 +335,10 @@ interface Props {
  * when each worked (lanes over time). Both list what the session tree lists, in its order; ended
  * sessions and many finished sub-agents fold away as they do there.
  */
-export function Graph({ sessions, links, delegations, onOpen, onOpenAgent }: Props) {
+export function Graph({ onOpen, onOpenAgent }: Props) {
+  const sessions = useLive((all) => all.sessions);
+  const links = useLive((all) => all.links);
+  const delegations = useLive((all) => all.delegations);
   const [view, setView] = useState<(typeof VIEWS)[number]>('map');
   const [filter, setFilter] = useState<GraphFilter>('all');
   const [allAgents, setAllAgents] = useState<ReadonlySet<string>>(new Set());

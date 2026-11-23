@@ -1,6 +1,6 @@
 import { Box, Button, ButtonBase, Typography } from '@mui/material';
 import { memo, useEffect, useState } from 'react';
-import { isAsking, type AccountLimits, type LatestWords, type RateWindow, type SessionInfo, type SessionLink } from '@agenthouse/protocol';
+import { isAsking, type AccountLimits, type LatestWords, type RateWindow, type SessionInfo } from '@agenthouse/protocol';
 import { api } from '../api/client';
 import { t } from '../strings';
 import { motion, v } from '../theme/tokens';
@@ -8,6 +8,7 @@ import { elapsedMs } from '../workspace/agents';
 import { clock, scheduleText, taskElapsedMs, taskTitle, taskType } from '../workspace/background';
 import { agentsAtWork, board, runningIn, SHOWN_RUNNING, span, type Running, type Standing } from '../workspace/dashboard';
 import { folderName, validLinks } from '../workspace/tree';
+import { useLive } from '../workspace/use';
 import { activity, agentStatusText, agentTitle, ExternalMark, modelLabel, statusText } from './Details';
 import { ChevronIcon, ClockIcon, DelegateIcon, LinkIcon, PlusIcon } from './icons';
 import { fresh, Gauge, resetText, tone } from './LimitsChip';
@@ -283,9 +284,6 @@ const gridSx = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax
 const TITLES: Record<Exclude<Standing, 'ended'>, string> = { asking: t.waiting, working: t.status.working, scheduled: t.scheduled, idle: t.status.idle };
 
 interface Props {
-  sessions: SessionInfo[];
-  links: SessionLink[];
-  limits: AccountLimits[];
   /** Shows a session in the workspace. */
   onOpen: (sessionId: string) => void;
   onNew: () => void;
@@ -297,7 +295,10 @@ interface Props {
  * ones, and the ended ones folded away. What runs inside a session shows in
  * its card.
  */
-export function Dashboard({ sessions, links, limits, onOpen, onNew }: Props) {
+export function Dashboard({ onOpen, onNew }: Props) {
+  const sessions = useLive((all) => all.sessions);
+  const links = useLive((all) => all.links);
+  const limits = useLive((all) => all.limits);
   const now = useNow(TICK_MS);
   const [endedOpen, setEndedOpen] = useState(false);
   const by = board(sessions);
