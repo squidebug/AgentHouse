@@ -1,8 +1,7 @@
 import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Snackbar, Typography } from '@mui/material';
 import { useColorScheme } from '@mui/material/styles';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { DelegationInfo, LinkKind, SessionInfo, StatusValue, ThemeMode } from '@agenthouse/protocol';
-import { api, RequestError } from './api/client';
+import type { SessionInfo, StatusValue, ThemeMode } from '@agenthouse/protocol';
 import { useEnv } from './api/hooks';
 import { Composer } from './components/Composer';
 import { CopyCommand } from './components/CopyCommand';
@@ -19,9 +18,10 @@ import { v } from './theme/tokens';
 import { loadScreen, saveScreen, type Screen } from './workspace/dashboard';
 import { makeDnd } from './workspace/dnd';
 import { finished, loadNotifyDone, saveNotifyDone, statusesOf } from './workspace/notify';
+import { problem, requests } from './workspace/requests';
 import { isModeShortcut, paneModes, shownMode, switchedMode } from './workspace/state';
 import { dispatch, launched, live, onSessions, startPage, workspace } from './workspace/stores';
-import { useLive, useWorkspace } from './workspace/use';
+import { useLive, useStore, useWorkspace } from './workspace/use';
 
 export function App() {
   const { mode, systemMode, setMode } = useColorScheme();
@@ -129,19 +129,14 @@ export function App() {
   const activeSession = activePane ? byId.get(activePane.sessionId) : undefined;
   const noCli = env?.messages.find((m) => m.id === 'ENV_NO_CLI');
 
-  // A refused or failed change (a delegate waiting on a dialog, the host away) leaves things as they
-  // are and says so for a moment, with the server's reason when there is one.
-  const [problem, setProblem] = useState<string | null>(null);
-  const failed = useCallback((label: string) => (error: unknown) => setProblem(error instanceof RequestError ? `${label} · ${error.message}` : label), []);
-  const onDelegate = useCallback((parentId: string, childId: string, text: string) => void api.delegate(parentId, childId, text).catch(failed(t.failure.delegate)), [failed]);
-  const onDeliver = useCallback((task: DelegationInfo, header: string) => void api.deliver(task.id, header).catch(failed(t.failure.deliver)), [failed]);
-  const onLink = useCallback((childId: string, parentId: string | null, kind?: LinkKind) => void api.link(childId, parentId, kind).catch(failed(t.failure.link)), [failed]);
+  // What the server refused or could not do, said for a moment.
+  const failure = useStore(problem, (said) => said);
   // What a drop asks of the server is asked the way a button or a menu asks the same.
-  const dnd = makeDnd(state, dispatch, drop, { onUnlink: (childId) => onLink(childId, null), onDelegate });
+  const dnd = makeDnd(state, dispatch, drop, { onUnlink: (childId) => requests.link(childId, null), onDelegate: requests.delegate });
 
   const endSession = async (session: SessionInfo) => {
     setEnding(null);
-    await api.end(session.id).catch(failed(t.failure.end));
+    await requests.end(session.id);
   };
 
   return (
@@ -170,7 +165,7 @@ export function App() {
         }}
         external={external}
         // The server keeps it and tells every page: the switch moves when that comes back.
-        onExternal={(on) => void api.watchExternal(on).catch(failed(t.failure.setting))}
+        onExternal={requests.watchExternal}
       />
 
       {(!connected || noCli) && (
@@ -200,20 +195,15 @@ export function App() {
           <SessionTree
             sessions={sessions}
             links={links}
-            onLink={onLink}
+            onLink={requests.link}
             state={state}
             dispatch={dispatch}
             dnd={dnd}
             onNew={() => setLaunchOpen(true)}
             onEnd={(id) => setEnding(byId.get(id) ?? null)}
             // The same session comes back, shown like one just started: in the pane that has it, else in a new one.
-            onResume={(id) =>
-              api
-                .resume(id, resolved)
-                .then(() => dispatch({ type: 'openNew', sessionId: id }))
-                .catch(failed(t.failure.resume))
-            }
-            onRemove={(id) => api.remove(id).catch(failed(t.failure.remove))}
+            onResume={(id) => void requests.resume(id, resolved).then((resumed) => resumed && dispatch({ type: 'openNew', sessionId: id }))}
+            onRemove={requests.remove}
             onRemoveEnded={(list) => setRemoving({ open: true, list })}
           />
           <Box
@@ -247,8 +237,8 @@ export function App() {
               onNew={() => setLaunchOpen(true)}
               links={links}
               delegations={delegations}
-              onDelegate={onDelegate}
-              onDeliver={onDeliver}
+              onDelegate={requests.delegate}
+              onDeliver={requests.deliver}
             />
             <Composer state={state} dispatch={dispatch} dnd={dnd} sessionById={sessionById} activeSession={activeSession} delegates={delegates} />
           </Box>
@@ -305,7 +295,7 @@ export function App() {
             color="error"
             onClick={() => {
               setRemoving((current) => ({ ...current, open: false }));
-              void Promise.all(removing.list.map((session) => api.remove(session.id))).catch(failed(t.failure.remove));
+              requests.removeAll(removing.list.map((session) => session.id));
             }}
           >
             {t.removeAll}
@@ -313,7 +303,7 @@ export function App() {
         </DialogActions>
       </Dialog>
 
-      <Snackbar open={Boolean(problem)} message={problem} autoHideDuration={6000} onClose={() => setProblem(null)} anchorOrigin={{ vertical: 'top', horizontal: 'center' }} />
+      <Snackbar open={Boolean(failure)} message={failure} autoHideDuration={6000} onClose={() => problem.set(null)} anchorOrigin={{ vertical: 'top', horizontal: 'center' }} />
     </Box>
   );
 }
