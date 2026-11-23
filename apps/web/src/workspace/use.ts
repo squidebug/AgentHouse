@@ -1,10 +1,11 @@
 // The page's state as React reads it: a component names the piece it draws,
 // and is drawn again when that piece changes and for nothing else.
 import { useRef, useSyncExternalStore } from 'react';
+import { isOver } from './dnd';
 import type { Live } from './live';
-import type { WorkspaceState } from './state';
+import type { Drag, DropTarget, WorkspaceState } from './state';
 import type { Store } from './store';
-import { live, workspace } from './stores';
+import { dnd, live, workspace } from './stores';
 
 /**
  * The piece of a store that `select` reads. What `select` makes anew each time (a list, an object)
@@ -25,3 +26,18 @@ export const useLive = <T>(select: (live: Live) => T, same?: (a: T, b: T) => boo
 
 /** A piece of the workspace. */
 export const useWorkspace = <T>(select: (state: WorkspaceState) => T, same?: (a: T, b: T) => boolean): T => useStore(workspace, select, same);
+
+/** What is dragged now, if anything is. */
+export const useDragging = (): Drag | null => useWorkspace((state) => state.drag);
+
+/** Whether what is dragged is held over that place. */
+export const useIsOver = (target: DropTarget): boolean => useWorkspace((state) => isOver(state, target));
+
+// Where a thing may go depends on the workspace and on the sessions both.
+const subscribeBoth = (listener: () => void) => {
+  const stops = [workspace.subscribe(listener), live.subscribe(listener)];
+  return () => stops.forEach((stop) => stop());
+};
+
+/** Whether what is dragged now may be let go there. */
+export const useCanDrop = (target: DropTarget): boolean => useSyncExternalStore(subscribeBoth, () => dnd.canDrop(target));

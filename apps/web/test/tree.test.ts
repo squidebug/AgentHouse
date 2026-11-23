@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SessionInfo, SessionLink } from '@agenthouse/protocol';
-import { makeDnd, type Dnd } from '../src/workspace/dnd';
+import { isOver, makeDnd, type Dnd } from '../src/workspace/dnd';
 import { accepts, dropEffect, initialWorkspace, reducer, type Action, type DropContext, type WorkspaceState } from '../src/workspace/state';
 import { delegatesOf, parentsOf, sessionTree } from '../src/workspace/tree';
 
@@ -95,7 +95,7 @@ test('a drop does both of its parts at the place it is handled: the layout, then
   const event = { preventDefault: () => {}, stopPropagation: () => {} } as unknown as Parameters<ReturnType<Dnd['drop']>>[0];
   const drop = (state: WorkspaceState, target: Parameters<Dnd['drop']>[0]) => {
     done.length = 0;
-    const dnd = makeDnd(state, (action) => done.push(['layout', action.type]), delegating, {
+    const dnd = makeDnd(() => state, (action) => done.push(['layout', action.type]), () => delegating, {
       onUnlink: (childId) => done.push(['unlink', childId]),
       onDelegate: (parentId, childId, text) => done.push(['delegate', parentId, childId, text]),
     });
@@ -107,6 +107,47 @@ test('a drop does both of its parts at the place it is handled: the layout, then
   assert.deepEqual(drop(dragging({ kind: 'item', id: 'e1', sessionId: 'lead', text: 'do this' }), { type: 'delegate', id: 'helper' }), [['layout', 'drop'], ['delegate', 'lead', 'helper', 'do this']]);
   assert.deepEqual(drop(dragging({ kind: 'session', id: 'lead' }), { type: 'slot' }), [['layout', 'drop']], 'the layout alone');
   assert.deepEqual(drop(dragging({ kind: 'session', id: 'lead' }), { type: 'root' }), [['layout', 'drop']], 'not taken: the drag still ends, and nothing is asked');
+});
+
+test('the same handlers serve whatever is dragged: what it is, and where it may go, is read when something happens', () => {
+  const running: DropContext = { runningIds: ['a', 'b'] };
+  let state = initialWorkspace;
+  const sent: Action[] = [];
+  const dnd = makeDnd(
+    () => state,
+    (action) => {
+      sent.push(action);
+      state = reducer(state, action, running);
+    },
+    () => running,
+    { onUnlink: () => {}, onDelegate: () => {} },
+  );
+  type Happened = Parameters<ReturnType<Dnd['over']>>[0];
+  const happen = (handle: (event: Happened) => void): string[] => {
+    const said: string[] = [];
+    handle({ preventDefault: () => said.push('taken'), stopPropagation: () => said.push('kept'), dataTransfer: { setData: () => {}, effectAllowed: '', dropEffect: '' } } as unknown as Happened);
+    return said;
+  };
+  const slot = { type: 'slot' } as const;
+  // Nothing is dragged: no place takes anything, and the event goes on to what lies behind.
+  assert.equal(dnd.canDrop(slot), false);
+  assert.deepEqual(happen(dnd.over(slot)), []);
+  assert.equal(sent.length, 0);
+
+  happen(dnd.start({ kind: 'session', id: 'a' }));
+  assert.deepEqual(state.drag, { kind: 'session', id: 'a' });
+  assert.equal(dnd.canDrop(slot), true);
+  assert.equal(dnd.canDrop({ type: 'root' }), false, 'it is at the top already');
+  assert.deepEqual(happen(dnd.over(slot)), ['taken', 'kept']);
+  assert.equal(isOver(state, slot), true);
+  assert.equal(isOver(state, { type: 'composer' }), false);
+  const told = sent.length;
+  happen(dnd.over(slot));
+  assert.equal(sent.length, told, 'held over the same place: nothing more to tell');
+
+  happen(dnd.drop(slot));
+  assert.deepEqual([state.drag, state.over, state.panes.map((pane) => pane.sessionId)], [null, null, ['a']]);
+  assert.equal(dnd.canDrop(slot), false, 'the drag is over');
 });
 
 test('a session started outside AgentHouse is in its folder with the others; it opens in a pane and goes nowhere else', () => {

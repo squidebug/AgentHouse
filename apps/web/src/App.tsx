@@ -16,7 +16,6 @@ import { Usage } from './components/Usage';
 import { t } from './strings';
 import { v } from './theme/tokens';
 import { loadScreen, saveScreen, type Screen } from './workspace/dashboard';
-import { makeDnd } from './workspace/dnd';
 import { finished, loadNotifyDone, saveNotifyDone, statusesOf } from './workspace/notify';
 import { problem, requests } from './workspace/requests';
 import { isModeShortcut, paneModes, shownMode, switchedMode } from './workspace/state';
@@ -32,7 +31,7 @@ export function App() {
   useEffect(() => onSessions((list) => arrived.current(list)), []);
   // The server is listened to, and the layout kept for a reload, for as long as the workspace is up.
   useEffect(() => startPage(), []);
-  const { sessions, byId, limits, links, delegations, external, connected, asking, folders, delegates, drop } = useLive((all) => all);
+  const { sessions, byId, limits, links, delegations, external, connected, asking, folders, delegates } = useLive((all) => all);
   const state = useWorkspace((all) => all);
 
   const [launchOpen, setLaunchOpen] = useState(false);
@@ -131,8 +130,6 @@ export function App() {
 
   // What the server refused or could not do, said for a moment.
   const failure = useStore(problem, (said) => said);
-  // What a drop asks of the server is asked the way a button or a menu asks the same.
-  const dnd = makeDnd(state, dispatch, drop, { onUnlink: (childId) => requests.link(childId, null), onDelegate: requests.delegate });
 
   const endSession = async (session: SessionInfo) => {
     setEnding(null);
@@ -198,7 +195,6 @@ export function App() {
             onLink={requests.link}
             state={state}
             dispatch={dispatch}
-            dnd={dnd}
             onNew={() => setLaunchOpen(true)}
             onEnd={(id) => setEnding(byId.get(id) ?? null)}
             // The same session comes back, shown like one just started: in the pane that has it, else in a new one.
@@ -230,7 +226,6 @@ export function App() {
             <PaneGrid
               state={state}
               dispatch={dispatch}
-              dnd={dnd}
               sessionById={sessionById}
               mode={resolved}
               windowsBuild={env?.windowsBuild ?? null}
@@ -240,7 +235,7 @@ export function App() {
               onDelegate={requests.delegate}
               onDeliver={requests.deliver}
             />
-            <Composer state={state} dispatch={dispatch} dnd={dnd} sessionById={sessionById} activeSession={activeSession} delegates={delegates} />
+            <Composer state={state} dispatch={dispatch} sessionById={sessionById} activeSession={activeSession} delegates={delegates} />
           </Box>
         </Box>
         {screen !== 'workspace' && (

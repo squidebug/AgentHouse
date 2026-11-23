@@ -5,9 +5,11 @@ import { t } from '../strings';
 import { motion, v } from '../theme/tokens';
 import { agentRows, SHOWN_FINISHED } from '../workspace/agents';
 import { scheduleText, scheduleTitle, SHOWN_ENDED, taskNote, taskRows, taskTitle, taskType } from '../workspace/background';
-import type { Dnd } from '../workspace/dnd';
+import { isOver } from '../workspace/dnd';
 import { canResume } from '../workspace/sessions';
 import type { Action, WorkspaceState } from '../workspace/state';
+import { dnd } from '../workspace/stores';
+import { useCanDrop } from '../workspace/use';
 import { sessionTree, type SessionNode } from '../workspace/tree';
 import { AgentSubtitle, agentDetails, agentTitle, Details, ExternalMark, scheduleDetails, SessionSubtitle, sessionDetails, taskDetails, type Detail } from './Details';
 import { ChevronIcon, ClockIcon, DelegateIcon, Grip, LinkIcon, PlusIcon } from './icons';
@@ -73,14 +75,13 @@ interface AgentRowProps {
   current: boolean;
   state: WorkspaceState;
   dispatch: (action: Action) => void;
-  dnd: Dnd;
 }
 
 /** A sub-agent under its session (or under the agent that started it): opens its session's flow, with it pointed out. */
-function AgentRow({ session, agent, depth, shown, current, state, dispatch, dnd }: AgentRowProps) {
+function AgentRow({ session, agent, depth, shown, current, state, dispatch }: AgentRowProps) {
   const key = `${session.id}/${agent.id}`;
   const open = Boolean(state.rowOpen[key]);
-  const dragged = dnd.dragging?.kind === 'agent' && dnd.dragging.id === agent.id;
+  const dragged = state.drag?.kind === 'agent' && state.drag.id === agent.id;
   const title = agentTitle(agent);
   return (
     <Box>
@@ -115,7 +116,7 @@ function AgentRow({ session, agent, depth, shown, current, state, dispatch, dnd 
 }
 
 /** A session's sub-agents as nested rows below it; finished ones fold away when there are many. */
-function AgentRows({ session, base, state, dispatch, dnd }: Omit<AgentRowProps, 'agent' | 'depth' | 'shown' | 'current'> & { base: number }) {
+function AgentRows({ session, base, state, dispatch }: Omit<AgentRowProps, 'agent' | 'depth' | 'shown' | 'current'> & { base: number }) {
   const allKey = `${session.id}#agents`;
   const all = Boolean(state.rowOpen[allKey]);
   const { rows, folded } = agentRows(session.agents, all);
@@ -126,7 +127,7 @@ function AgentRows({ session, base, state, dispatch, dnd }: Omit<AgentRowProps, 
   return (
     <Box role="group" aria-label={`${session.title} ${t.subagent}`}>
       {rows.map(({ agent, depth }) => (
-        <AgentRow key={agent.id} session={session} agent={agent} depth={base + depth} shown={shown.has(agent.id)} current={agent.id === current} state={state} dispatch={dispatch} dnd={dnd} />
+        <AgentRow key={agent.id} session={session} agent={agent} depth={base + depth} shown={shown.has(agent.id)} current={agent.id === current} state={state} dispatch={dispatch} />
       ))}
       {(folded > 0 || (all && finished > SHOWN_FINISHED)) && (
         <ButtonBase
@@ -287,7 +288,6 @@ interface BranchProps {
   byId: Map<string, SessionInfo>;
   state: WorkspaceState;
   dispatch: (action: Action) => void;
-  dnd: Dnd;
   onEnd: (id: string) => void;
   onResume: (id: string) => void;
   onRemove: (id: string) => void;
@@ -296,12 +296,12 @@ interface BranchProps {
 
 /** A session row, what is under it (its sub-agents, the sessions placed under it), and the choice when one is dropped on it. */
 function SessionBranch(props: BranchProps) {
-  const { node, depth, tops, shown, byId, state, dispatch, dnd, onEnd, onResume, onRemove, onLink } = props;
+  const { node, depth, tops, shown, byId, state, dispatch, onEnd, onResume, onRemove, onLink } = props;
   const { session, link } = node;
   const open = Boolean(state.rowOpen[session.id]);
-  const dragged = dnd.dragging?.kind === 'session' && dnd.dragging.id === session.id;
+  const dragged = state.drag?.kind === 'session' && state.drag.id === session.id;
   const nest = { type: 'nest' as const, id: session.id };
-  const over = dnd.isOver(nest);
+  const over = isOver(state, nest);
   const parent = link ? byId.get(link.parentId) : undefined;
   const pending = state.pending?.parentId === session.id ? state.pending : null;
   const placing = pending ? byId.get(pending.childId) : undefined;
@@ -418,7 +418,7 @@ function SessionBranch(props: BranchProps) {
           </Button>
         </Box>
       )}
-      {session.agents.length > 0 && <AgentRows session={session} base={depth} state={state} dispatch={dispatch} dnd={dnd} />}
+      {session.agents.length > 0 && <AgentRows session={session} base={depth} state={state} dispatch={dispatch} />}
       {(session.tasks.length > 0 || session.schedules.length > 0) && <WorkRows session={session} depth={depth + 1} state={state} dispatch={dispatch} />}
       {node.children.map((child) => (
         <SessionBranch key={child.session.id} {...props} node={child} depth={depth + 1} />
@@ -432,7 +432,6 @@ interface Props {
   links: SessionLink[];
   state: WorkspaceState;
   dispatch: (action: Action) => void;
-  dnd: Dnd;
   onNew: () => void;
   onEnd: (id: string) => void;
   /** Starts an ended session again where its conversation stopped. */
@@ -447,15 +446,16 @@ interface Props {
 // The row that folds the ended sessions away, in `rowOpen`.
 const ENDED_KEY = '#ended';
 
-export function SessionTree({ sessions, links, state, dispatch, dnd, onNew, onEnd, onResume, onRemove, onRemoveEnded, onLink }: Props) {
+export function SessionTree({ sessions, links, state, dispatch, onNew, onEnd, onResume, onRemove, onRemoveEnded, onLink }: Props) {
   const groups = sessionTree(sessions, links);
   const shown = new Set(state.panes.filter((p) => !p.agentId).map((p) => p.sessionId));
   const byId = new Map(sessions.map((s) => [s.id, s]));
   // What a session can be placed under: one at the top that AgentHouse runs itself.
   const tops = groups.flatMap((g) => g.nodes.map((n) => n.session)).filter((s) => !s.external);
   const root = { type: 'root' as const };
-  const toTop = dnd.canDrop(root);
-  const branch = { tops, shown, byId, state, dispatch, dnd, onEnd, onResume, onRemove, onLink };
+  const toTop = useCanDrop(root);
+  const overRoot = isOver(state, root);
+  const branch = { tops, shown, byId, state, dispatch, onEnd, onResume, onRemove, onLink };
   // Ended sessions stay listed until removed and would bury the running ones: those at the top with
   // nothing under them and no pane showing them fold into one row, like finished sub-agents.
   const folds = (node: SessionNode) => node.session.state === 'exited' && !node.children.length && !shown.has(node.session.id);
@@ -537,8 +537,8 @@ export function SessionTree({ sessions, links, state, dispatch, dnd, onNew, onEn
               justifyContent: 'center',
               borderRadius: '10px',
               border: '1.5px dashed',
-              borderColor: dnd.isOver(root) ? v.primary : v.outline,
-              bgcolor: dnd.isOver(root) ? v.dropBg : 'transparent',
+              borderColor: overRoot ? v.primary : v.outline,
+              bgcolor: overRoot ? v.dropBg : 'transparent',
               color: v.on2,
             }}
           >

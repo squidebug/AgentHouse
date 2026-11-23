@@ -4,9 +4,11 @@ import { takesInput, type SessionInfo } from '@agenthouse/protocol';
 import { api } from '../api/client';
 import { t } from '../strings';
 import { motion, v } from '../theme/tokens';
-import type { Dnd } from '../workspace/dnd';
 import { composerOpen, summarizeSend, type SendResult } from '../workspace/compose';
+import { isOver } from '../workspace/dnd';
 import { paneModes, shownMode, type Action, type WorkspaceState } from '../workspace/state';
+import { dnd } from '../workspace/stores';
+import { useCanDrop } from '../workspace/use';
 import { CloseIcon, DelegateIcon, SendIcon } from './icons';
 import { StatusIcon } from './StatusIcon';
 
@@ -35,7 +37,6 @@ const reveal = (shown: boolean, space: 'mr' | 'ml') => ({
 interface Props {
   state: WorkspaceState;
   dispatch: (action: Action) => void;
-  dnd: Dnd;
   sessionById: (id: string) => SessionInfo | undefined;
   /** Receives the message when nothing was dropped on the composer. */
   activeSession: SessionInfo | undefined;
@@ -43,7 +44,7 @@ interface Props {
   delegates: Record<string, string>;
 }
 
-export function Composer({ state, dispatch, dnd, sessionById, activeSession, delegates }: Props) {
+export function Composer({ state, dispatch, sessionById, activeSession, delegates }: Props) {
   const [draft, setDraft] = useState('');
   // Sessions that have this text already (sent, or left in their input): a resend skips them, the active one too.
   const [got, setGot] = useState<string[]>([]);
@@ -62,7 +63,7 @@ export function Composer({ state, dispatch, dnd, sessionById, activeSession, del
   const implicit = !state.targets.length && activeSession && takesInput(activeSession) && !got.includes(activeSession.id) ? activeSession : undefined;
   const recipients = implicit ? [implicit] : explicit;
   const target = { type: 'composer' as const };
-  const acceptsDrop = dnd.dragging?.kind === 'session' && dnd.canDrop(target);
+  const acceptsDrop = useCanDrop(target) && state.drag?.kind === 'session';
   const activePane = state.panes.find((p) => p.id === state.active);
   const terminal = !activePane || !activeSession || shownMode(state.paneMode[activePane.id], paneModes(activePane, activeSession)) === 'terminal';
   const open = composerOpen({ focused, draft, recipients: explicit.length, dropping: acceptsDrop, terminal, canSend: Boolean(implicit) });
@@ -122,7 +123,7 @@ export function Composer({ state, dispatch, dnd, sessionById, activeSession, del
           borderRadius: '16px',
           // Open, it is a card in use, as high as the pane that takes the typing; folded, only its field is left, on the page.
           bgcolor: open ? v.surface : 'transparent',
-          boxShadow: `0 0 0 2px ${dnd.isOver(target) ? v.primary : 'transparent'}${open ? `, ${v.shadow2}` : ''}`,
+          boxShadow: `0 0 0 2px ${isOver(state, target) ? v.primary : 'transparent'}${open ? `, ${v.shadow2}` : ''}`,
           transition: `padding ${EASE}, background-color ${EASE}, box-shadow ${EASE}`,
         }}
       >

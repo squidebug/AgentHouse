@@ -2,7 +2,9 @@
 // the piece it draws (use.ts) and is drawn again only when that piece changes.
 import type { SessionInfo } from '@agenthouse/protocol';
 import { followEvents } from '../api/events';
+import { makeDnd } from './dnd';
 import { initialLive, receive, withConnected, withLaunched, type Live } from './live';
+import { requests } from './requests';
 import { loadWorkspace, reducer, saveWorkspace, type Action, type WorkspaceState } from './state';
 import { createStore } from './store';
 
@@ -14,6 +16,9 @@ export const workspace = createStore<WorkspaceState>(loadWorkspace());
 
 /** Changes the workspace by its rules, with what they need to know of the sessions as they are now. */
 export const dispatch = (action: Action): void => workspace.set(reducer(workspace.get(), action, live.get().drop));
+
+/** Dragging and dropping in the page. What a drop asks of the server is asked the way a button or a menu asks the same. */
+export const dnd = makeDnd(workspace.get, dispatch, () => live.get().drop, { onUnlink: (childId) => requests.link(childId, null), onDelegate: requests.delegate });
 
 const arrivals = new Set<(sessions: SessionInfo[]) => void>();
 

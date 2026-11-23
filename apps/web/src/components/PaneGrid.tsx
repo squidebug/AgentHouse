@@ -8,15 +8,15 @@ import type { SessionInfo, ThemeMode } from '@agenthouse/protocol';
 import { t } from '../strings';
 import { motion, v } from '../theme/tokens';
 import { arrange, dragged, GAP_PX, MIN_HEIGHT_PX, MIN_WIDTH_PX, shared, type Box as Place, type DividerAt, type Span } from '../workspace/arrange';
-import type { Dnd } from '../workspace/dnd';
+import { isOver } from '../workspace/dnd';
 import type { Action, WorkspaceState } from '../workspace/state';
+import { dnd } from '../workspace/stores';
 import { PlusIcon } from './icons';
 import { PaneStack, type DelegationProps, type Tab } from './PaneStack';
 
 interface Props extends DelegationProps {
   state: WorkspaceState;
   dispatch: (action: Action) => void;
-  dnd: Dnd;
   sessionById: (id: string) => SessionInfo | undefined;
   mode: ThemeMode;
   windowsBuild: number | null;
@@ -114,10 +114,10 @@ function Divider({ at, dispatch }: { at: DividerAt; dispatch: (action: Action) =
   );
 }
 
-export function PaneGrid({ state, dispatch, dnd, sessionById, mode, windowsBuild, onNew, ...delegation }: Props) {
-  const draggingSession = dnd.dragging?.kind === 'session' || dnd.dragging?.kind === 'agent';
+export function PaneGrid({ state, dispatch, sessionById, mode, windowsBuild, onNew, ...delegation }: Props) {
+  const draggingSession = state.drag?.kind === 'session' || state.drag?.kind === 'agent';
   const slot = { type: 'slot' as const };
-  const slotOver = dnd.isOver(slot);
+  const slotOver = isOver(state, slot);
   const height = `max(320px, calc(100vh - ${CHROME_PX}px))`;
 
   if (!state.layout) {
@@ -169,7 +169,7 @@ export function PaneGrid({ state, dispatch, dnd, sessionById, mode, windowsBuild
             // One element for a stack as long as there is that stack: however the splits around it change,
             // it is moved and sized, and its terminal stays up.
             <Box key={id} style={placedAt(box)} sx={{ ...PLACED, display: 'flex', ...narrowed }}>
-              <PaneStack stack={stack} tabs={tabs} state={state} dispatch={dispatch} dnd={dnd} theme={mode} windowsBuild={windowsBuild} sessionById={sessionById} {...delegation} />
+              <PaneStack stack={stack} tabs={tabs} state={state} dispatch={dispatch} theme={mode} windowsBuild={windowsBuild} sessionById={sessionById} {...delegation} />
             </Box>
           );
         })}

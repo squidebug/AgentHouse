@@ -2,15 +2,16 @@
 // the pane on top drawn under them (its terminal, its conversation or its
 // flow). Where what is dragged over it would land is shown on it.
 import { Box, ButtonBase, IconButton, Tooltip, Typography } from '@mui/material';
-import { useCallback, useMemo, useRef, type DragEvent } from 'react';
+import { useCallback, useMemo, type DragEvent } from 'react';
 import { isAgentBusy, type AgentInfo, type DelegationInfo, type SessionInfo, type SessionLink, type ThemeMode } from '@agenthouse/protocol';
 import { t } from '../strings';
 import { motion, v } from '../theme/tokens';
 import { childAgents } from '../workspace/agents';
 import { halves } from '../workspace/arrange';
-import type { Dnd } from '../workspace/dnd';
 import type { FlowRow } from '../workspace/flow';
-import { paneModes, shownMode, type Action, type DropTarget, type Pane, type PaneMode, type Side, type Stack, type WorkspaceState } from '../workspace/state';
+import { paneModes, shownMode, type Action, type Drag, type DropTarget, type Pane, type PaneMode, type Side, type Stack, type WorkspaceState } from '../workspace/state';
+import { dnd } from '../workspace/stores';
+import { useDragging, useIsOver } from '../workspace/use';
 import { ConversationView, type DelegateTarget, type DelegationView } from './ConversationView';
 import { Boundary } from './Boundary';
 import { AgentSubtitle, agentDetails, agentTitle, Details, ExternalMark, SessionSubtitle, sessionDetails } from './Details';
@@ -67,16 +68,11 @@ function ModeSwitch({ mode, modes, onChange }: { mode: PaneMode; modes: PaneMode
 const chipSx = { height: 28, display: 'inline-flex', alignItems: 'center', gap: '6px', px: '10px', borderRadius: '8px', bgcolor: v.surface2, fontSize: 12, fontWeight: 500, transition: `background-color ${motion.fast}`, '&:hover': { bgcolor: v.surface3 } } as const;
 
 /** The sessions delegated under a pane's session: open one, or drop a piece of the conversation on it to hand it over. */
-function DelegateChips({ delegates, dispatch, dnd }: { delegates: SessionInfo[]; dispatch: (action: Action) => void; dnd: Dnd }) {
-  if (!delegates.length) return null;
+function DelegateChip({ child, dispatch }: { child: SessionInfo; dispatch: (action: Action) => void }) {
+  const target = { type: 'delegate' as const, id: child.id };
+  const over = useIsOver(target);
   return (
-    <Box role="group" aria-label={t.delegate} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', p: '0 12px 8px 36px' }}>
-      {delegates.map((child) => {
-        const target = { type: 'delegate' as const, id: child.id };
-        const over = dnd.isOver(target);
-        return (
           <ButtonBase
-            key={child.id}
             draggable
             onDragStart={dnd.start({ kind: 'session', id: child.id })}
             onDragOver={dnd.over(target)}
@@ -89,13 +85,21 @@ function DelegateChips({ delegates, dispatch, dnd }: { delegates: SessionInfo[];
             <DelegateIcon size={13} style={{ flex: 'none', color: v.primary }} />
             {child.title}
           </ButtonBase>
-        );
-      })}
+  );
+}
+
+function DelegateChips({ delegates, dispatch }: { delegates: SessionInfo[]; dispatch: (action: Action) => void }) {
+  if (!delegates.length) return null;
+  return (
+    <Box role="group" aria-label={t.delegate} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', p: '0 12px 8px 36px' }}>
+      {delegates.map((child) => (
+        <DelegateChip key={child.id} child={child} dispatch={dispatch} />
+      ))}
     </Box>
   );
 }
 
-function AgentChips({ session, parentId, dispatch, dnd }: { session: SessionInfo; parentId: string | null; dispatch: (action: Action) => void; dnd: Dnd }) {
+function AgentChips({ session, parentId, dispatch }: { session: SessionInfo; parentId: string | null; dispatch: (action: Action) => void }) {
   const children = childAgents(session.agents, parentId);
   if (!children.length) return null;
   const busy = children.filter(isAgentBusy);
@@ -180,12 +184,13 @@ function TabSlot({ height }: { height: number }) {
  * The panes of a stack as tabs, where the name of a stack with one pane is. The one on top is a
  * chip in the row and has the cross that closes it; any of them is dragged by itself to another place.
  */
-function Tabs({ tabs, top, landing, dispatch, dnd }: { tabs: Tab[]; top: string; landing: boolean; dispatch: (action: Action) => void; dnd: Dnd }) {
+function Tabs({ tabs, top, landing, dispatch }: { tabs: Tab[]; top: string; landing: boolean; dispatch: (action: Action) => void }) {
+  const dragging = useDragging();
   return (
     <Box role="tablist" aria-label={t.tabs} sx={{ flex: 1, minWidth: 0, display: 'flex', gap: '4px', overflowX: 'auto', scrollbarWidth: 'none' }}>
       {tabs.map((tab) => {
         const on = tab.pane.id === top;
-        const dragged = dnd.dragging?.kind === 'pane' && dnd.dragging.id === tab.pane.id;
+        const dragged = dragging?.kind === 'pane' && dragging.id === tab.pane.id;
         return (
           <ButtonBase
             key={tab.pane.id}
@@ -245,7 +250,7 @@ const HALF = {
 } satisfies Record<Side, object>;
 
 /** Where what is dragged would land in a stack: the half of it that would be a stack of its own, or all of it. */
-function Landing({ over, drag }: { over: Extract<DropTarget, { type: 'edge' | 'pane' }>; drag: Dnd['dragging'] }) {
+function Landing({ over, drag }: { over: Extract<DropTarget, { type: 'edge' | 'pane' }>; drag: Drag | null }) {
   const where = over.type === 'edge' ? HALF[over.side] : { inset: 0 };
   const says = over.type === 'edge' ? t.openSide[over.side] : drag?.kind === 'pane' ? t.addTab : drag?.kind === 'item' ? t.delegate : t.openHere;
   return (
@@ -277,13 +282,12 @@ interface Props extends DelegationProps {
   tabs: Tab[];
   state: WorkspaceState;
   dispatch: (action: Action) => void;
-  dnd: Dnd;
   theme: ThemeMode;
   windowsBuild: number | null;
   sessionById: (id: string) => SessionInfo | undefined;
 }
 
-export function PaneStack({ stack, tabs, state, dispatch, dnd, theme, windowsBuild, sessionById, links, delegations, onDelegate, onDeliver }: Props) {
+export function PaneStack({ stack, tabs, state, dispatch, theme, windowsBuild, sessionById, links, delegations, onDelegate, onDeliver }: Props) {
   // Only the pane on top is drawn. A terminal under another tab is taken down, and put up again from
   // the screen the session host keeps when its tab is picked: it is never left in a box without a size.
   const shown = tabs.find((tab) => tab.pane.id === stack.top) ?? tabs[0]!;
@@ -291,7 +295,7 @@ export function PaneStack({ stack, tabs, state, dispatch, dnd, theme, windowsBui
   const single = tabs.length === 1;
   const active = pane.id === state.active;
   const open = Boolean(state.paneOpen[pane.id]);
-  const dragged = single && dnd.dragging?.kind === 'pane' && dnd.dragging.id === pane.id;
+  const dragged = single && state.drag?.kind === 'pane' && state.drag.id === pane.id;
   // A sub-agent's pane shows its conversation; it has no terminal of its own.
   const agentId = pane.agentId ?? null;
   const agent = agentOf(shown);
@@ -322,13 +326,7 @@ export function PaneStack({ stack, tabs, state, dispatch, dnd, theme, windowsBui
   const delegateKey = delegates.map((child) => `${child.id}\n${child.title}`).join('\n\n');
   const targets = useMemo<DelegateTarget[]>(() => delegates.map(({ id, title }) => ({ id, title })), [delegateKey]);
   const handOver = useCallback((childId: string, text: string) => onDelegate(session.id, childId, text), [onDelegate, session.id]);
-  // `dnd` is made anew on every draw; the newest one starts the drag.
-  const dndRef = useRef(dnd);
-  dndRef.current = dnd;
-  const dragText = useCallback(
-    (entryId: string, text: string) => (event: DragEvent) => dndRef.current.start({ kind: 'item', id: entryId, sessionId: session.id, text })(event),
-    [session.id],
-  );
+  const dragText = useCallback((entryId: string, text: string) => dnd.start({ kind: 'item', id: entryId, sessionId: session.id, text }), [session.id]);
   const nameOf = useCallback((id: string) => sessionById(id)?.title ?? id, [sessionById]);
   const handed = useMemo<DelegationView>(
     () => ({
@@ -424,7 +422,7 @@ export function PaneStack({ stack, tabs, state, dispatch, dnd, theme, windowsBui
             {mine?.type === 'tabs' && <TabSlot height={36} />}
           </>
         ) : (
-          <Tabs tabs={tabs} top={pane.id} landing={mine?.type === 'tabs'} dispatch={dispatch} dnd={dnd} />
+          <Tabs tabs={tabs} top={pane.id} landing={mine?.type === 'tabs'} dispatch={dispatch} />
         )}
         {!agentId && session.state === 'exited' && (
           <Box component="span" sx={{ flex: 'none', height: 26, px: 1.25, display: 'inline-flex', alignItems: 'center', borderRadius: '8px', bgcolor: v.surface2, fontSize: 12 }}>
@@ -453,8 +451,8 @@ export function PaneStack({ stack, tabs, state, dispatch, dnd, theme, windowsBui
           <Details items={agent ? agentDetails(agent, session.agents, session) : sessionDetails(session)} />
         </Box>
       )}
-      <DelegateChips delegates={delegates} dispatch={dispatch} dnd={dnd} />
-      <AgentChips session={session} parentId={agentId} dispatch={dispatch} dnd={dnd} />
+      <DelegateChips delegates={delegates} dispatch={dispatch} />
+      <AgentChips session={session} parentId={agentId} dispatch={dispatch} />
       <Box
         role={single ? undefined : 'tabpanel'}
         onPointerDown={mode !== 'terminal' ? focus : undefined}
@@ -482,7 +480,7 @@ export function PaneStack({ stack, tabs, state, dispatch, dnd, theme, windowsBui
           )}
         </Boundary>
       </Box>
-      {mine && mine.type !== 'tabs' && <Landing over={mine} drag={dnd.dragging} />}
+      {mine && mine.type !== 'tabs' && <Landing over={mine} drag={state.drag} />}
     </Box>
   );
 }
