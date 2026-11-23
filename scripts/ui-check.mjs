@@ -670,8 +670,10 @@ try {
   );
   check(await page.getByRole('button', { name: `사용량 5시간 ${used.fiveHour}%` }).isVisible(), 'the same number the chip in the top bar has');
   check(await windowOf('주간').getByText(/^이 속도면 /).isVisible(), 'the weekly window says where it is heading');
-  // A window is a line of its own with a wash under it; a day is a column.
+  // A window is a line of its own with a wash under it; a day is a column. The log arrives a moment
+  // after the screen shows: its graphs are counted once they are drawn.
   const marks = async (name) => chart(name).locator('path').count();
+  await chart('5시간 창의 사용률').locator('path').nth(5).waitFor({ state: 'attached', timeout: 10_000 });
   check((await marks('5시간 창의 사용률')) >= 6 && (await marks('주간 창의 사용률')) >= 2 && (await marks('하루에 쓴 양')) >= 3, 'the graphs draw the windows and the days of the log');
   await settle();
   await page.screenshot({ path: path.join(out, 'usage-dark.png') });
@@ -1102,6 +1104,9 @@ try {
   // And starts again from there: the same row, running, with the conversation it had.
   const again = tree.getByRole('button', { name: '이어서 열기' });
   await again.waitFor({ timeout: 5000 });
+  // Where the tree was left scrolled by the clicks above depends on how far its details had opened
+  // when each was made: the key this scene is about is brought into sight, wherever that left it.
+  await again.scrollIntoViewIfNeeded();
   await settle();
   await page.screenshot({ path: path.join(out, 'resume-light.png') });
   await again.click();
