@@ -14,8 +14,9 @@ import { paneModes, shownMode, type Drag, type DropTarget, type Pane, type PaneM
 import { sameList } from '../workspace/store';
 import { dispatch, dnd, live } from '../workspace/stores';
 import { useDragging, useIsOver, useLive, useWorkspace } from '../workspace/use';
-import { ConversationView, type DelegateTarget, type DelegationView } from './ConversationView';
 import { Boundary } from './Boundary';
+import { ConversationView } from './conversation/ConversationView';
+import type { DelegateTarget, DelegationView } from './conversation/source';
 import { AgentSubtitle, agentDetails, agentTitle, Details, ExternalMark, SessionSubtitle, sessionDetails } from './Details';
 import { FlowView } from './FlowView';
 import { BackIcon, ChatIcon, ChevronIcon, CloseIcon, DelegateIcon, FlowIcon, Grip, TerminalIcon } from './icons';
