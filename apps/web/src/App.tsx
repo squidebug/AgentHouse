@@ -135,6 +135,12 @@ export function App() {
     setEnding(null);
     await requests.end(session.id);
   };
+  // What the tree asks for: the same functions from one draw to the next, so its rows are not drawn again for them.
+  const openLauncher = useCallback(() => setLaunchOpen(true), []);
+  const askToEnd = useCallback((id: string) => setEnding(live.get().byId.get(id) ?? null), []);
+  // The same session comes back, shown like one just started: in the pane that has it, else in a new one.
+  const resume = useCallback((id: string) => void requests.resume(id, resolved).then((resumed) => resumed && dispatch({ type: 'openNew', sessionId: id })), [resolved]);
+  const askToRemove = useCallback((list: SessionInfo[]) => setRemoving({ open: true, list }), []);
 
   return (
     <Box
@@ -189,19 +195,7 @@ export function App() {
             visibility: screen === 'workspace' ? 'visible' : 'hidden',
           }}
         >
-          <SessionTree
-            sessions={sessions}
-            links={links}
-            onLink={requests.link}
-            state={state}
-            dispatch={dispatch}
-            onNew={() => setLaunchOpen(true)}
-            onEnd={(id) => setEnding(byId.get(id) ?? null)}
-            // The same session comes back, shown like one just started: in the pane that has it, else in a new one.
-            onResume={(id) => void requests.resume(id, resolved).then((resumed) => resumed && dispatch({ type: 'openNew', sessionId: id }))}
-            onRemove={requests.remove}
-            onRemoveEnded={(list) => setRemoving({ open: true, list })}
-          />
+          <SessionTree onNew={openLauncher} onEnd={askToEnd} onResume={resume} onRemoveEnded={askToRemove} />
           <Box
             component="main"
             sx={{

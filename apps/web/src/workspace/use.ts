@@ -1,6 +1,7 @@
 // The page's state as React reads it: a component names the piece it draws,
 // and is drawn again when that piece changes and for nothing else.
 import { useRef, useSyncExternalStore } from 'react';
+import type { SessionInfo } from '@agenthouse/protocol';
 import { isOver } from './dnd';
 import type { Live } from './live';
 import type { Drag, DropTarget, WorkspaceState } from './state';
@@ -26,6 +27,12 @@ export const useLive = <T>(select: (live: Live) => T, same?: (a: T, b: T) => boo
 
 /** A piece of the workspace. */
 export const useWorkspace = <T>(select: (state: WorkspaceState) => T, same?: (a: T, b: T) => boolean): T => useStore(workspace, select, same);
+
+/** A session by its id, as it is listed now. */
+export const useSession = (id: string | null | undefined): SessionInfo | undefined => useLive((all) => (id ? all.byId.get(id) : undefined));
+
+/** Whether a row of the tree has what is under it (its details, its folded rows) opened. */
+export const useRowOpen = (key: string): boolean => useWorkspace((state) => Boolean(state.rowOpen[key]));
 
 /** What is dragged now, if anything is. */
 export const useDragging = (): Drag | null => useWorkspace((state) => state.drag);

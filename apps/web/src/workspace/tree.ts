@@ -39,6 +39,21 @@ export function delegatesOf(sessions: SessionInfo[], links: SessionLink[]): Reco
   return Object.fromEntries([...validLinks(sessions, links).values()].filter((l) => l.kind === 'delegate').map((l) => [l.childId, l.parentId]));
 }
 
+/** What a session can be placed under: one at the top that AgentHouse runs itself. In the order the tree lists them. */
+export function topSessions(sessions: SessionInfo[], links: SessionLink[]): SessionInfo[] {
+  return sessionTree(sessions, links)
+    .flatMap((group) => group.nodes.map((node) => node.session))
+    .filter((session) => !session.external);
+}
+
+/** The same session in the same place, with the same sessions under it: a row of the tree has nothing to draw again. */
+export const sameNode = (a: SessionNode, b: SessionNode): boolean =>
+  a.session === b.session &&
+  a.link?.parentId === b.link?.parentId &&
+  a.link?.kind === b.link?.kind &&
+  a.children.length === b.children.length &&
+  a.children.every((child, i) => sameNode(child, b.children[i]!));
+
 /**
  * Sessions at the top, grouped by working folder in the order they started,
  * each with the sessions placed under it (whatever their folder).

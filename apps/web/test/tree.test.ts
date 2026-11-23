@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { SessionInfo, SessionLink } from '@agenthouse/protocol';
 import { isOver, makeDnd, type Dnd } from '../src/workspace/dnd';
 import { accepts, dropEffect, initialWorkspace, reducer, type Action, type DropContext, type WorkspaceState } from '../src/workspace/state';
-import { delegatesOf, parentsOf, sessionTree } from '../src/workspace/tree';
+import { delegatesOf, parentsOf, sameNode, sessionTree, topSessions } from '../src/workspace/tree';
 
 const session = (id: string, cwd = '/work/shop'): SessionInfo => ({ id, cwd }) as SessionInfo;
 const group = (childId: string, parentId: string): SessionLink => ({ childId, parentId, kind: 'group' });
@@ -21,6 +21,27 @@ test('links that cannot hold are ignored: missing sessions, a parent placed unde
   assert.deepEqual(shape(sessions, [group('b', 'gone'), group('c', 'c')]), ['shop: a b c']);
   assert.deepEqual(shape(sessions, [group('b', 'a'), group('c', 'b')]), ['shop: a(b) c'], 'one level');
   assert.deepEqual(parentsOf(sessions, [group('b', 'a'), group('c', 'b')]), { b: 'a' });
+});
+
+test('a row of the tree is the same while its session, its place and the sessions under it are', () => {
+  const sessions = [session('a'), session('b'), session('c')];
+  const links = [group('b', 'a')];
+  const node = (list: SessionInfo[], placed: SessionLink[], id: string) => sessionTree(list, placed).flatMap((g) => g.nodes).find((n) => n.session.id === id)!;
+  // Made anew from the same sessions: other objects that say the same.
+  assert.equal(sameNode(node(sessions, links, 'a'), node(sessions, links, 'a')), true);
+  // A session under it reports something: the row above it has it to hand down.
+  const reported = [sessions[0]!, { ...sessions[1]! }, sessions[2]!];
+  assert.equal(sameNode(node(sessions, links, 'a'), node(reported, links, 'a')), false);
+  assert.equal(sameNode(node(sessions, links, 'c'), node(reported, links, 'c')), true, 'the others have nothing to draw');
+  // Placed another way, or under another session.
+  const b = (placed: SessionLink[]) => node(sessions, placed, 'a').children[0]!;
+  assert.equal(sameNode(b(links), b([{ ...links[0]!, kind: 'delegate' }])), false);
+  assert.equal(sameNode(node(sessions, links, 'a'), node(sessions, [], 'a')), false, 'nothing under it any more');
+});
+
+test('what a session can be placed under: the sessions at the top that AgentHouse runs, as the tree lists them', () => {
+  const sessions = [session('a'), session('b', '/work/docs'), session('c'), { ...session('x'), external: true } as SessionInfo, session('d', '/work/docs')];
+  assert.deepEqual(topSessions(sessions, [group('c', 'a')]).map((s) => s.id), ['a', 'b', 'd']);
 });
 
 const ctx: DropContext = { runningIds: ['a', 'b', 'c'], parents: { b: 'a' } };

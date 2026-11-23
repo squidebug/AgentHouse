@@ -1,16 +1,16 @@
 import { Box, Button, ButtonBase, Collapse, IconButton, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
-import { useState } from 'react';
-import { isAgentBusy, isTaskRunning, type AgentInfo, type LinkKind, type SessionInfo, type SessionLink } from '@agenthouse/protocol';
+import { memo, useMemo, useState } from 'react';
+import { isAgentBusy, isTaskRunning, type AgentInfo, type LinkKind, type SessionInfo } from '@agenthouse/protocol';
 import { t } from '../strings';
 import { motion, v } from '../theme/tokens';
 import { agentRows, SHOWN_FINISHED } from '../workspace/agents';
 import { scheduleText, scheduleTitle, SHOWN_ENDED, taskNote, taskRows, taskTitle, taskType } from '../workspace/background';
-import { isOver } from '../workspace/dnd';
+import { requests } from '../workspace/requests';
 import { canResume } from '../workspace/sessions';
-import type { Action, WorkspaceState } from '../workspace/state';
-import { dnd } from '../workspace/stores';
-import { useCanDrop } from '../workspace/use';
-import { sessionTree, type SessionNode } from '../workspace/tree';
+import { sameList } from '../workspace/store';
+import { dispatch, dnd } from '../workspace/stores';
+import { sameNode, sessionTree, topSessions, type SessionNode } from '../workspace/tree';
+import { useCanDrop, useIsOver, useLive, useRowOpen, useSession, useWorkspace } from '../workspace/use';
 import { AgentSubtitle, agentDetails, agentTitle, Details, ExternalMark, scheduleDetails, SessionSubtitle, sessionDetails, taskDetails, type Detail } from './Details';
 import { ChevronIcon, ClockIcon, DelegateIcon, Grip, LinkIcon, PlusIcon } from './icons';
 import { keySx } from './key';
@@ -73,15 +73,13 @@ interface AgentRowProps {
   shown: boolean;
   /** The pane that takes the typing does. */
   current: boolean;
-  state: WorkspaceState;
-  dispatch: (action: Action) => void;
 }
 
 /** A sub-agent under its session (or under the agent that started it): opens its session's flow, with it pointed out. */
-function AgentRow({ session, agent, depth, shown, current, state, dispatch }: AgentRowProps) {
+const AgentRow = memo(function AgentRow({ session, agent, depth, shown, current }: AgentRowProps) {
   const key = `${session.id}/${agent.id}`;
-  const open = Boolean(state.rowOpen[key]);
-  const dragged = state.drag?.kind === 'agent' && state.drag.id === agent.id;
+  const open = useRowOpen(key);
+  const dragged = useWorkspace((state) => state.drag?.kind === 'agent' && state.drag.id === agent.id);
   const title = agentTitle(agent);
   return (
     <Box>
@@ -113,21 +111,21 @@ function AgentRow({ session, agent, depth, shown, current, state, dispatch }: Ag
       </Collapse>
     </Box>
   );
-}
+});
 
 /** A session's sub-agents as nested rows below it; finished ones fold away when there are many. */
-function AgentRows({ session, base, state, dispatch }: Omit<AgentRowProps, 'agent' | 'depth' | 'shown' | 'current'> & { base: number }) {
+function AgentRows({ session, base }: { session: SessionInfo; base: number }) {
   const allKey = `${session.id}#agents`;
-  const all = Boolean(state.rowOpen[allKey]);
+  const all = useRowOpen(allKey);
   const { rows, folded } = agentRows(session.agents, all);
   const finished = session.agents.filter((a) => !isAgentBusy(a)).length;
-  const panes = state.panes.filter((p) => p.sessionId === session.id && p.agentId);
-  const shown = new Set(panes.map((p) => p.agentId));
-  const current = panes.find((p) => p.id === state.active)?.agentId;
+  // Those of them a pane shows, and the one the pane that takes the typing shows.
+  const shown = useWorkspace((state) => state.panes.filter((p) => p.sessionId === session.id && p.agentId).map((p) => p.agentId), sameList);
+  const current = useWorkspace((state) => state.panes.find((p) => p.id === state.active && p.sessionId === session.id)?.agentId);
   return (
     <Box role="group" aria-label={`${session.title} ${t.subagent}`}>
       {rows.map(({ agent, depth }) => (
-        <AgentRow key={agent.id} session={session} agent={agent} depth={base + depth} shown={shown.has(agent.id)} current={agent.id === current} state={state} dispatch={dispatch} />
+        <AgentRow key={agent.id} session={session} agent={agent} depth={base + depth} shown={shown.includes(agent.id)} current={agent.id === current} />
       ))}
       {(folded > 0 || (all && finished > SHOWN_FINISHED)) && (
         <ButtonBase
@@ -152,16 +150,14 @@ interface WorkRowProps {
   /** Over: its title steps back, like an ended session's. */
   quiet: boolean;
   details: () => Detail[];
-  state: WorkspaceState;
-  dispatch: (action: Action) => void;
 }
 
 /**
  * Something a session left running or set for later, under it like a sub-agent. There is nothing of
  * its own to show in a pane, so the row neither drags nor opens one: it opens its details.
  */
-function WorkRow({ id, depth, icon, title, subtitle, quiet, details, state, dispatch }: WorkRowProps) {
-  const open = Boolean(state.rowOpen[id]);
+function WorkRow({ id, depth, icon, title, subtitle, quiet, details }: WorkRowProps) {
+  const open = useRowOpen(id);
   return (
     <Box>
       <Box className="ah-row" sx={{ ...rowSx(false), cursor: 'default', minHeight: 40, p: `2px 4px 2px ${4 + depth * INDENT}px` }}>
@@ -196,13 +192,12 @@ function WorkRow({ id, depth, icon, title, subtitle, quiet, details, state, disp
 }
 
 /** A session's background tasks (ended ones fold away when there are many) and the prompts scheduled for it. */
-function WorkRows({ session, depth, state, dispatch }: { session: SessionInfo; depth: number; state: WorkspaceState; dispatch: (action: Action) => void }) {
+function WorkRows({ session, depth }: { session: SessionInfo; depth: number }) {
   const allKey = `${session.id}#tasks`;
-  const all = Boolean(state.rowOpen[allKey]);
+  const all = useRowOpen(allKey);
   const { rows, folded } = taskRows(session.tasks, all);
   const ended = session.tasks.filter((task) => !isTaskRunning(task)).length;
   const now = Date.now();
-  const common = { depth, state, dispatch };
   return (
     <Box role="group" aria-label={`${session.title} ${t.backgroundWork}`}>
       {rows.map((task) => (
@@ -214,7 +209,7 @@ function WorkRows({ session, depth, state, dispatch }: { session: SessionInfo; d
           subtitle={[taskType(task), taskNote(task)].filter(Boolean).join(' · ')}
           quiet={!isTaskRunning(task)}
           details={() => taskDetails(task)}
-          {...common}
+          depth={depth}
         />
       ))}
       {(folded > 0 || (all && ended > SHOWN_ENDED)) && (
@@ -231,7 +226,7 @@ function WorkRows({ session, depth, state, dispatch }: { session: SessionInfo; d
           subtitle={[scheduleText(job, now), job.runs ? t.runCount(job.runs) : null].filter(Boolean).join(' · ')}
           quiet={false}
           details={() => scheduleDetails(job)}
-          {...common}
+          depth={depth}
         />
       ))}
     </Box>
@@ -241,16 +236,21 @@ function WorkRows({ session, depth, state, dispatch }: { session: SessionInfo; d
 /**
  * "아래로 넣기" without dragging: the session at the top to go under, then how, as after a drop: grouped
  * with it, or delegated to. One menu after the other, each with the keyboard on its first line.
+ * Nothing while there is no other session at the top to go under.
  */
-function NestMenu({ session, candidates, onLink }: { session: SessionInfo; candidates: SessionInfo[]; onLink: Props['onLink'] }) {
+function NestMenu({ session }: { session: SessionInfo }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [parent, setParent] = useState<SessionInfo | null>(null);
+  const sessions = useLive((all) => all.sessions);
+  const links = useLive((all) => all.links);
+  const candidates = topSessions(sessions, links).filter((s) => s.id !== session.id);
+  if (!candidates.length) return null;
   const close = () => {
     setAnchor(null);
     setParent(null);
   };
   const place = (kind: LinkKind) => {
-    if (parent) onLink(session.id, parent.id, kind);
+    if (parent) requests.link(session.id, parent.id, kind);
     close();
   };
   return (
@@ -282,186 +282,178 @@ function NestMenu({ session, candidates, onLink }: { session: SessionInfo; candi
 interface BranchProps {
   node: SessionNode;
   depth: number;
-  /** Sessions at the top: where a session can be placed. */
-  tops: SessionInfo[];
-  shown: Set<string>;
-  byId: Map<string, SessionInfo>;
-  state: WorkspaceState;
-  dispatch: (action: Action) => void;
   onEnd: (id: string) => void;
   onResume: (id: string) => void;
-  onRemove: (id: string) => void;
-  onLink: Props['onLink'];
 }
 
-/** A session row, what is under it (its sub-agents, the sessions placed under it), and the choice when one is dropped on it. */
-function SessionBranch(props: BranchProps) {
-  const { node, depth, tops, shown, byId, state, dispatch, onEnd, onResume, onRemove, onLink } = props;
-  const { session, link } = node;
-  const open = Boolean(state.rowOpen[session.id]);
-  const dragged = state.drag?.kind === 'session' && state.drag.id === session.id;
-  const nest = { type: 'nest' as const, id: session.id };
-  const over = isOver(state, nest);
-  const parent = link ? byId.get(link.parentId) : undefined;
-  const pending = state.pending?.parentId === session.id ? state.pending : null;
-  const placing = pending ? byId.get(pending.childId) : undefined;
-  const candidates = tops.filter((s) => s.id !== session.id);
-  const delegated = link?.kind === 'delegate';
-  // The pane that takes the typing shows this session.
-  const current = state.panes.some((p) => p.id === state.active && p.sessionId === session.id && !p.agentId);
-  // Asked for only while the row is open: the list is redrawn with every status any session reports.
-  const details = () => {
-    const list = sessionDetails(session);
-    if (parent) list.splice(1, 0, { k: delegated ? t.delegate : t.group, v: parent.title });
-    return list;
-  };
-  return (
-    <Box>
-      <Box
-        className="ah-row"
-        draggable
-        onDragStart={dnd.start({ kind: 'session', id: session.id })}
-        onDragOver={dnd.over(nest)}
-        onDrop={dnd.drop(nest)}
-        sx={{
-          ...rowSx(shown.has(session.id)),
-          minHeight: 44,
-          p: `2px 4px 2px ${4 + depth * INDENT}px`,
-          ...(over && { bgcolor: v.dropBg, boxShadow: `inset 0 0 0 2px ${v.primary}` }),
-          opacity: dragged ? 0.45 : 1,
-        }}
-      >
-        <Grip className="ah-grip" />
-        {depth > 0 && <Connector />}
-        <StatusIcon status={session.status} />
-        <ButtonBase
-          onClick={() => dispatch({ type: 'open', sessionId: session.id })}
-          aria-label={t.open(session.title)}
-          sx={{ flex: 1, minWidth: 0, flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left', py: '3px', borderRadius: '6px' }}
+/**
+ * A session row, what is under it (its sub-agents, the sessions placed under it), and the choice
+ * when one is dropped on it. Drawn again when its session changes, or one under it, or what the
+ * workspace says of it (opened, shown in a pane, dragged, something held over it): not with the
+ * status every other session reports.
+ */
+const SessionBranch = memo(
+  function SessionBranch({ node, depth, onEnd, onResume }: BranchProps) {
+    const { session, link } = node;
+    const open = useRowOpen(session.id);
+    const dragged = useWorkspace((state) => state.drag?.kind === 'session' && state.drag.id === session.id);
+    const nest = { type: 'nest' as const, id: session.id };
+    const over = useIsOver(nest);
+    const parentTitle = useLive((all) => (link ? all.byId.get(link.parentId)?.title : undefined));
+    const pending = useWorkspace((state) => (state.pending?.parentId === session.id ? state.pending : null));
+    const placing = useSession(pending?.childId);
+    const delegated = link?.kind === 'delegate';
+    // A pane shows this session; the pane that takes the typing does.
+    const shown = useWorkspace((state) => state.panes.some((p) => p.sessionId === session.id && !p.agentId));
+    const current = useWorkspace((state) => state.panes.some((p) => p.id === state.active && p.sessionId === session.id && !p.agentId));
+    // Asked for only while the row is open.
+    const details = () => {
+      const list = sessionDetails(session);
+      if (parentTitle !== undefined) list.splice(1, 0, { k: delegated ? t.delegate : t.group, v: parentTitle });
+      return list;
+    };
+    return (
+      <Box>
+        <Box
+          className="ah-row"
+          draggable
+          onDragStart={dnd.start({ kind: 'session', id: session.id })}
+          onDragOver={dnd.over(nest)}
+          onDrop={dnd.drop(nest)}
+          sx={{
+            ...rowSx(shown),
+            minHeight: 44,
+            p: `2px 4px 2px ${4 + depth * INDENT}px`,
+            ...(over && { bgcolor: v.dropBg, boxShadow: `inset 0 0 0 2px ${v.primary}` }),
+            opacity: dragged ? 0.45 : 1,
+          }}
         >
-          <Typography noWrap sx={{ maxWidth: '100%', fontWeight: current ? 600 : 500, color: session.state === 'exited' ? v.on2 : v.on }}>
-            {session.title}
-          </Typography>
-          <SessionSubtitle session={session} />
-        </ButtonBase>
-        {session.external && <ExternalMark />}
-        {link &&
-          (delegated ? (
-            <DelegateIcon role="img" aria-label={t.delegate} size={14} style={{ flex: 'none', color: v.primary }} />
-          ) : (
-            <LinkIcon role="img" aria-label={t.group} size={14} style={{ flex: 'none', color: v.on2 }} />
-          ))}
-        <IconButton aria-label={`${session.title} ${t.details}`} aria-expanded={open} onClick={() => dispatch({ type: 'toggleRow', id: session.id })} sx={{ width: 36, height: 36, color: v.on2 }}>
-          <ChevronIcon open={open} size={16} />
-        </IconButton>
-      </Box>
-      <Collapse in={open} unmountOnExit>
-        <Details page items={details} inset={22 + depth * INDENT}>
-          {/* A session only watched is read and nothing more: its details have no keys. */}
-          {session.external ? undefined : (
-            <>
-              {canResume(session) && (
-                <Button size="small" color="inherit" onClick={() => onResume(session.id)} sx={actionButton}>
-                  {t.resumeSession}
-                </Button>
-              )}
-              {link ? (
-                <Button size="small" color="inherit" onClick={() => onLink(session.id, null)} sx={actionButton}>
-                  {t.toTop}
-                </Button>
-              ) : (
-                !node.children.length &&
-                candidates.length > 0 && (
-                  <NestMenu session={session} candidates={candidates} onLink={onLink} />
-                )
-              )}
-              {/* What ends or removes the session stands apart, at the other end of the line: of a line of its own when the others fill one. */}
-              {session.state === 'running' ? (
-                <Button size="small" color="inherit" onClick={() => onEnd(session.id)} sx={{ ...actionButton, ml: 'auto', color: v.error }}>
-                  {t.endSession}
-                </Button>
-              ) : (
-                <Button size="small" color="inherit" onClick={() => onRemove(session.id)} sx={{ ...actionButton, ml: 'auto' }}>
-                  {t.removeSession}
-                </Button>
-              )}
-            </>
-          )}
-        </Details>
-      </Collapse>
-      {pending && placing && (
-        <Box role="group" aria-label={`${placing.title} → ${session.title}`} sx={{ display: 'flex', alignItems: 'center', gap: '6px', m: `4px 4px 2px ${22 + depth * INDENT}px` }}>
-          <Button
-            size="small"
-            onClick={() => {
-              onLink(pending.childId, session.id, 'group');
-              dispatch({ type: 'settleLink' });
-            }}
-            // Filled, on the page: a step up under the pointer, like the filled button next to it.
-            sx={{ ...smallButton, minHeight: 32, px: 1.75, bgcolor: v.bg2, color: v.on, fontWeight: 500, transition: `box-shadow ${motion.fast}`, '&:hover': { bgcolor: v.bg2, boxShadow: v.shadow1 } }}
+          <Grip className="ah-grip" />
+          {depth > 0 && <Connector />}
+          <StatusIcon status={session.status} />
+          <ButtonBase
+            onClick={() => dispatch({ type: 'open', sessionId: session.id })}
+            aria-label={t.open(session.title)}
+            sx={{ flex: 1, minWidth: 0, flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left', py: '3px', borderRadius: '6px' }}
           >
-            {t.groupAction}
-          </Button>
-          <Button
-            size="small"
-            variant="contained"
-            onClick={() => {
-              onLink(pending.childId, session.id, 'delegate');
-              dispatch({ type: 'settleLink' });
-            }}
-            sx={{ ...smallButton, minHeight: 32, px: 1.75, bgcolor: v.primary, color: v.onPrimary, fontWeight: 500 }}
-          >
-            {t.delegateAction}
-          </Button>
-          <Button size="small" color="inherit" onClick={() => dispatch({ type: 'settleLink' })} sx={{ ...smallButton, minHeight: 32, color: v.on2 }}>
-            {t.cancel}
-          </Button>
+            <Typography noWrap sx={{ maxWidth: '100%', fontWeight: current ? 600 : 500, color: session.state === 'exited' ? v.on2 : v.on }}>
+              {session.title}
+            </Typography>
+            <SessionSubtitle session={session} />
+          </ButtonBase>
+          {session.external && <ExternalMark />}
+          {link &&
+            (delegated ? (
+              <DelegateIcon role="img" aria-label={t.delegate} size={14} style={{ flex: 'none', color: v.primary }} />
+            ) : (
+              <LinkIcon role="img" aria-label={t.group} size={14} style={{ flex: 'none', color: v.on2 }} />
+            ))}
+          <IconButton aria-label={`${session.title} ${t.details}`} aria-expanded={open} onClick={() => dispatch({ type: 'toggleRow', id: session.id })} sx={{ width: 36, height: 36, color: v.on2 }}>
+            <ChevronIcon open={open} size={16} />
+          </IconButton>
         </Box>
-      )}
-      {session.agents.length > 0 && <AgentRows session={session} base={depth} state={state} dispatch={dispatch} />}
-      {(session.tasks.length > 0 || session.schedules.length > 0) && <WorkRows session={session} depth={depth + 1} state={state} dispatch={dispatch} />}
-      {node.children.map((child) => (
-        <SessionBranch key={child.session.id} {...props} node={child} depth={depth + 1} />
-      ))}
-    </Box>
-  );
-}
+        <Collapse in={open} unmountOnExit>
+          <Details page items={details} inset={22 + depth * INDENT}>
+            {/* A session only watched is read and nothing more: its details have no keys. */}
+            {session.external ? undefined : (
+              <>
+                {canResume(session) && (
+                  <Button size="small" color="inherit" onClick={() => onResume(session.id)} sx={actionButton}>
+                    {t.resumeSession}
+                  </Button>
+                )}
+                {link ? (
+                  <Button size="small" color="inherit" onClick={() => requests.link(session.id, null)} sx={actionButton}>
+                    {t.toTop}
+                  </Button>
+                ) : (
+                  !node.children.length && <NestMenu session={session} />
+                )}
+                {/* What ends or removes the session stands apart, at the other end of the line: of a line of its own when the others fill one. */}
+                {session.state === 'running' ? (
+                  <Button size="small" color="inherit" onClick={() => onEnd(session.id)} sx={{ ...actionButton, ml: 'auto', color: v.error }}>
+                    {t.endSession}
+                  </Button>
+                ) : (
+                  <Button size="small" color="inherit" onClick={() => requests.remove(session.id)} sx={{ ...actionButton, ml: 'auto' }}>
+                    {t.removeSession}
+                  </Button>
+                )}
+              </>
+            )}
+          </Details>
+        </Collapse>
+        {pending && placing && (
+          <Box role="group" aria-label={`${placing.title} → ${session.title}`} sx={{ display: 'flex', alignItems: 'center', gap: '6px', m: `4px 4px 2px ${22 + depth * INDENT}px` }}>
+            <Button
+              size="small"
+              onClick={() => {
+                requests.link(pending.childId, session.id, 'group');
+                dispatch({ type: 'settleLink' });
+              }}
+              // Filled, on the page: a step up under the pointer, like the filled button next to it.
+              sx={{ ...smallButton, minHeight: 32, px: 1.75, bgcolor: v.bg2, color: v.on, fontWeight: 500, transition: `box-shadow ${motion.fast}`, '&:hover': { bgcolor: v.bg2, boxShadow: v.shadow1 } }}
+            >
+              {t.groupAction}
+            </Button>
+            <Button
+              size="small"
+              variant="contained"
+              onClick={() => {
+                requests.link(pending.childId, session.id, 'delegate');
+                dispatch({ type: 'settleLink' });
+              }}
+              sx={{ ...smallButton, minHeight: 32, px: 1.75, bgcolor: v.primary, color: v.onPrimary, fontWeight: 500 }}
+            >
+              {t.delegateAction}
+            </Button>
+            <Button size="small" color="inherit" onClick={() => dispatch({ type: 'settleLink' })} sx={{ ...smallButton, minHeight: 32, color: v.on2 }}>
+              {t.cancel}
+            </Button>
+          </Box>
+        )}
+        {session.agents.length > 0 && <AgentRows session={session} base={depth} />}
+        {(session.tasks.length > 0 || session.schedules.length > 0) && <WorkRows session={session} depth={depth + 1} />}
+        {node.children.map((child) => (
+          <SessionBranch key={child.session.id} node={child} depth={depth + 1} onEnd={onEnd} onResume={onResume} />
+        ))}
+      </Box>
+    );
+  },
+  (before, now) => before.depth === now.depth && before.onEnd === now.onEnd && before.onResume === now.onResume && sameNode(before.node, now.node),
+);
 
 interface Props {
-  sessions: SessionInfo[];
-  links: SessionLink[];
-  state: WorkspaceState;
-  dispatch: (action: Action) => void;
   onNew: () => void;
   onEnd: (id: string) => void;
   /** Starts an ended session again where its conversation stopped. */
   onResume: (id: string) => void;
-  onRemove: (id: string) => void;
   /** Takes these ended sessions off the list at once (after asking). */
   onRemoveEnded: (sessions: SessionInfo[]) => void;
-  /** Places a session under another one (grouped, or delegated to), or back at the top (null). */
-  onLink: (childId: string, parentId: string | null, kind?: LinkKind) => void;
 }
 
 // The row that folds the ended sessions away, in `rowOpen`.
 const ENDED_KEY = '#ended';
 
-export function SessionTree({ sessions, links, state, dispatch, onNew, onEnd, onResume, onRemove, onRemoveEnded, onLink }: Props) {
-  const groups = sessionTree(sessions, links);
-  const shown = new Set(state.panes.filter((p) => !p.agentId).map((p) => p.sessionId));
-  const byId = new Map(sessions.map((s) => [s.id, s]));
-  // What a session can be placed under: one at the top that AgentHouse runs itself.
-  const tops = groups.flatMap((g) => g.nodes.map((n) => n.session)).filter((s) => !s.external);
+/** Every session by folder, with what runs under each. Its rows read what they draw; it is drawn again when the list of sessions changes. */
+export const SessionTree = memo(function SessionTree({ onNew, onEnd, onResume, onRemoveEnded }: Props) {
+  const sessions = useLive((all) => all.sessions);
+  const links = useLive((all) => all.links);
+  const groups = useMemo(() => sessionTree(sessions, links), [sessions, links]);
+  // The sessions a pane shows.
+  const shown = useWorkspace((state) => state.panes.filter((p) => !p.agentId).map((p) => p.sessionId), sameList);
   const root = { type: 'root' as const };
   const toTop = useCanDrop(root);
-  const overRoot = isOver(state, root);
-  const branch = { tops, shown, byId, state, dispatch, onEnd, onResume, onRemove, onLink };
+  const overRoot = useIsOver(root);
   // Ended sessions stay listed until removed and would bury the running ones: those at the top with
   // nothing under them and no pane showing them fold into one row, like finished sub-agents.
-  const folds = (node: SessionNode) => node.session.state === 'exited' && !node.children.length && !shown.has(node.session.id);
+  const folds = (node: SessionNode) => node.session.state === 'exited' && !node.children.length && !shown.includes(node.session.id);
   const ended = groups.flatMap((g) => g.nodes.filter(folds));
-  const endedOpen = Boolean(state.rowOpen[ENDED_KEY]);
+  const endedOpen = useRowOpen(ENDED_KEY);
   const listed = endedOpen ? groups : groups.map((g) => ({ ...g, nodes: g.nodes.filter((n) => !folds(n)) })).filter((g) => g.nodes.length);
+  // The folder of the session the user is at.
+  const activeId = useWorkspace((state) => state.panes.find((pane) => pane.id === state.active)?.sessionId);
+  const activeCwd = useLive((all) => (activeId ? all.byId.get(activeId)?.cwd : undefined));
 
   return (
     <Box
@@ -502,7 +494,7 @@ export function SessionTree({ sessions, links, state, dispatch, onNew, onEnd, on
               <Typography sx={{ p: '14px 6px 2px', fontSize: 12, lineHeight: '16px', fontWeight: 500, color: v.on2 }}>{group.label}</Typography>
             </Tooltip>
             {group.nodes.map((node) => (
-              <SessionBranch key={node.session.id} node={node} depth={0} {...branch} />
+              <SessionBranch key={node.session.id} node={node} depth={0} onEnd={onEnd} onResume={onResume} />
             ))}
           </Box>
         ))}
@@ -546,7 +538,7 @@ export function SessionTree({ sessions, links, state, dispatch, onNew, onEnd, on
           </Box>
         )}
       </Box>
-      <LibraryButtons sessions={sessions} activeCwd={sessions.find((session) => session.id === state.panes.find((pane) => pane.id === state.active)?.sessionId)?.cwd} />
+      <LibraryButtons sessions={sessions} activeCwd={activeCwd} />
     </Box>
   );
-}
+});
