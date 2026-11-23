@@ -3,21 +3,18 @@
 // that moves that share. What a stack is, is PaneStack's; where each lies is
 // worked out in workspace/arrange.ts.
 import { Box, Button, Typography } from '@mui/material';
-import { useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
-import type { SessionInfo, ThemeMode } from '@agenthouse/protocol';
+import { memo, useMemo, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import type { ThemeMode } from '@agenthouse/protocol';
 import { t } from '../strings';
 import { motion, v } from '../theme/tokens';
 import { arrange, dragged, GAP_PX, MIN_HEIGHT_PX, MIN_WIDTH_PX, shared, type Box as Place, type DividerAt, type Span } from '../workspace/arrange';
-import { isOver } from '../workspace/dnd';
-import type { Action, WorkspaceState } from '../workspace/state';
-import { dnd } from '../workspace/stores';
+import { sameList } from '../workspace/store';
+import { dispatch, dnd } from '../workspace/stores';
+import { useIsOver, useLive, useWorkspace } from '../workspace/use';
 import { PlusIcon } from './icons';
-import { PaneStack, type DelegationProps, type Tab } from './PaneStack';
+import { PaneStack, type Tab } from './PaneStack';
 
-interface Props extends DelegationProps {
-  state: WorkspaceState;
-  dispatch: (action: Action) => void;
-  sessionById: (id: string) => SessionInfo | undefined;
+interface Props {
   mode: ThemeMode;
   windowsBuild: number | null;
   onNew: () => void;
@@ -47,7 +44,7 @@ const PLACED = { position: 'absolute', left: 'var(--ah-box-left)', top: 'var(--a
  * a double click shares their room evenly, and the arrow keys move it by a step. The terminals in
  * them tell their PTYs once the dragging stops.
  */
-function Divider({ at, dispatch }: { at: DividerAt; dispatch: (action: Action) => void }) {
+function Divider({ at }: { at: DividerAt }) {
   const [held, setHeld] = useState(false);
   const { split, index } = at;
   const row = split.dir === 'row';
@@ -114,13 +111,49 @@ function Divider({ at, dispatch }: { at: DividerAt; dispatch: (action: Action) =
   );
 }
 
-export function PaneGrid({ state, dispatch, sessionById, mode, windowsBuild, onNew, ...delegation }: Props) {
-  const draggingSession = state.drag?.kind === 'session' || state.drag?.kind === 'agent';
+// Several stacks in an area too narrow for them lie one above the other in the order they are
+// read, each half as high as the room there is.
+const NARROWED = { [NARROW]: { position: 'static', width: 'auto', height: `max(320px, calc((100vh - ${CHROME_PX + GAP_PX}px) / 2))` } } as const;
+
+/**
+ * A stack where the layout puts it. It is moved and sized here, without the stack itself being
+ * drawn again: what a stack shows does not depend on where it lies.
+ */
+const StackPlace = memo(function StackPlace({ id, box, narrow, mode, windowsBuild }: { id: string; box: Place; narrow: boolean; mode: ThemeMode; windowsBuild: number | null }) {
+  // Its panes in the order of the tabs, and the session of each: the same objects while they say the same.
+  const panes = useWorkspace((state) => {
+    const stack = state.stacks.find((one) => one.id === id);
+    return (stack?.panes ?? []).flatMap((paneId) => state.panes.find((pane) => pane.id === paneId) ?? []);
+  }, sameList);
+  const sessions = useLive((all) => panes.map((pane) => all.byId.get(pane.sessionId)), sameList);
+  const tabs = useMemo(
+    () =>
+      panes.flatMap((pane, i): Tab[] => {
+        const session = sessions[i];
+        return session ? [{ pane, session }] : [];
+      }),
+    [panes, sessions],
+  );
+  // Its sessions are not listed yet (the first list is on its way): its room is kept.
+  if (!tabs.length) return null;
+  return (
+    // One element for a stack as long as there is that stack: however the splits around it change,
+    // it is moved and sized, and its terminal stays up.
+    <Box style={placedAt(box)} sx={{ ...PLACED, display: 'flex', ...(narrow ? NARROWED : {}) }}>
+      <PaneStack stackId={id} tabs={tabs} theme={mode} windowsBuild={windowsBuild} />
+    </Box>
+  );
+});
+
+export const PaneGrid = memo(function PaneGrid({ mode, windowsBuild, onNew }: Props) {
+  const layout = useWorkspace((state) => state.layout);
+  const draggingSession = useWorkspace((state) => state.drag?.kind === 'session' || state.drag?.kind === 'agent');
   const slot = { type: 'slot' as const };
-  const slotOver = isOver(state, slot);
+  const slotOver = useIsOver(slot);
+  const made = useMemo(() => (layout ? arrange(layout, GAP_PX) : null), [layout]);
   const height = `max(320px, calc(100vh - ${CHROME_PX}px))`;
 
-  if (!state.layout) {
+  if (!made) {
     return (
       <Box
         onDragOver={dnd.over(slot)}
@@ -147,36 +180,20 @@ export function PaneGrid({ state, dispatch, sessionById, mode, windowsBuild, onN
     );
   }
 
-  const { stacks, dividers } = arrange(state.layout, GAP_PX);
-  // One stack keeps the whole room at any width. Several, in an area too narrow for them, lie one
-  // above the other in the order they are read, each half as high as the room there is.
+  const { stacks, dividers } = made;
+  // One stack keeps the whole room at any width.
   const several = stacks.length > 1;
-  const narrowed = several ? { [NARROW]: { position: 'static', width: 'auto', height: `max(320px, calc((100vh - ${CHROME_PX + GAP_PX}px) / 2))` } } : {};
   return (
     // The stacks follow the width of this area, not of the window: the tree beside it takes its own.
     <Box sx={{ containerType: 'inline-size', containerName: 'ah-panes', minWidth: 0 }}>
       <Box sx={{ position: 'relative', height, ...(several ? { [NARROW]: { height: 'auto', display: 'flex', flexDirection: 'column', gap: `${GAP_PX}px` } } : {}) }}>
-        {stacks.map(({ id, box }) => {
-          const stack = state.stacks.find((one) => one.id === id);
-          const tabs = (stack?.panes ?? []).flatMap((paneId): Tab[] => {
-            const pane = state.panes.find((one) => one.id === paneId);
-            const session = pane && sessionById(pane.sessionId);
-            return pane && session ? [{ pane, session }] : [];
-          });
-          // Its sessions are not listed yet (the first list is on its way): its room is kept.
-          if (!stack || !tabs.length) return null;
-          return (
-            // One element for a stack as long as there is that stack: however the splits around it change,
-            // it is moved and sized, and its terminal stays up.
-            <Box key={id} style={placedAt(box)} sx={{ ...PLACED, display: 'flex', ...narrowed }}>
-              <PaneStack stack={stack} tabs={tabs} state={state} dispatch={dispatch} theme={mode} windowsBuild={windowsBuild} sessionById={sessionById} {...delegation} />
-            </Box>
-          );
-        })}
+        {stacks.map(({ id, box }) => (
+          <StackPlace key={id} id={id} box={box} narrow={several} mode={mode} windowsBuild={windowsBuild} />
+        ))}
         {dividers.map((at) => (
-          <Divider key={`${at.split.id}/${at.index}`} at={at} dispatch={dispatch} />
+          <Divider key={`${at.split.id}/${at.index}`} at={at} />
         ))}
       </Box>
     </Box>
   );
-}
+});

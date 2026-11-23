@@ -217,18 +217,7 @@ export function App() {
               m: { md: '-12px' },
             }}
           >
-            <PaneGrid
-              state={state}
-              dispatch={dispatch}
-              sessionById={sessionById}
-              mode={resolved}
-              windowsBuild={env?.windowsBuild ?? null}
-              onNew={() => setLaunchOpen(true)}
-              links={links}
-              delegations={delegations}
-              onDelegate={requests.delegate}
-              onDeliver={requests.deliver}
-            />
+            <PaneGrid mode={resolved} windowsBuild={env?.windowsBuild ?? null} onNew={openLauncher} />
             <Composer state={state} dispatch={dispatch} sessionById={sessionById} activeSession={activeSession} delegates={delegates} />
           </Box>
         </Box>
