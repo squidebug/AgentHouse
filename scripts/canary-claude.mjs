@@ -21,9 +21,11 @@
 //       time, and it is gone once it ends.
 //       These run in a folder of their own in the temp folder; the first run tells Claude to trust it.
 //   Any of them with --runtime electron: the servers run on the Node inside Electron, as the desktop
-//       app runs them. With --no-node the servers see no node on PATH (as on a machine without Node.js),
-//       so the relay runs on the Node that runs them; the Claude Code your shell runs is then chosen by
-//       its file, since it may be found through the same folder as node.
+//       app runs them; with --packed <folder> they are the servers of a packed desktop app
+//       (pnpm desktop:pack), on that app's own exe. With --no-node the servers see no node on PATH
+//       (as on a machine without Node.js), so the relay runs on the Node that runs them; the Claude
+//       Code your shell runs is then chosen by its file, since it may be found through the same
+//       folder as node.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -34,7 +36,9 @@ import { fileURLToPath } from 'node:url';
 import { serverRuntime } from './server-runtime.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const main = path.join(root, 'apps/server/dist/main.js');
+// The servers that are checked, and the Node they run on: this repository's build on node, unless told otherwise.
+const runtime = serverRuntime();
+const { main } = runtime;
 const serverRequire = createRequire(path.join(root, 'apps/server/package.json'));
 const WebSocket = serverRequire('ws');
 const { Terminal } = serverRequire('@xterm/headless');
@@ -49,7 +53,6 @@ const home = mkdtempSync(path.join(tmp, 'agenthouse-canary-'));
 // One fixed folder for the scenario's files: Claude asks to trust a new folder
 // once and remembers it, so reusing it keeps that list from growing.
 const work = path.join(tmp, 'agenthouse-canary-work');
-const runtime = serverRuntime();
 const withoutNode = process.argv.includes('--no-node');
 // The servers' environment. A Claude Code the canary starts itself (--external) gets the canary's own.
 const env = { ...process.env, AGENTHOUSE_HOME: home, ...runtime.env };

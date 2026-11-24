@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# The packed desktop app (pnpm desktop:pack)
+out/
 coverage/
 *.log
 .DS_Store

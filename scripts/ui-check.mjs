@@ -86,6 +86,10 @@ const home = path.join(scratch, 'home');
 const config = path.join(scratch, 'claude');
 const work = path.join(scratch, 'work');
 mkdirSync(work, { recursive: true });
+if (process.argv.includes('--packed')) {
+  console.error('--packed is for the canary: a packed app has no fake agent to check the page with');
+  process.exit(2);
+}
 const runtime = serverRuntime();
 const env = { ...process.env, AGENTHOUSE_HOME: home, CLAUDE_CONFIG_DIR: config, ...runtime.env };
 writeSampleSession({ home, config, cwd: work });

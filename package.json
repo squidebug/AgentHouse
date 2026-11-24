@@ -21,7 +21,8 @@
     "licenses:check": "node scripts/check-licenses.mjs",
     "canary:claude": "node scripts/canary-claude.mjs",
     "ui:check": "node scripts/ui-check.mjs",
-    "desktop:check": "node scripts/desktop-check.mjs"
+    "desktop:check": "node scripts/desktop-check.mjs",
+    "desktop:pack": "node scripts/desktop-pack.mjs"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
