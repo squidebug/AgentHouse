@@ -4,9 +4,10 @@ import path from 'node:path';
 import { VENDOR_NAMES, type CliInstall, type CliStatus, type EnvMessage, type EnvReport, type Vendor } from '@agenthouse/protocol';
 import { claudeHookBlocker, gitBashPath } from '../claude/settings';
 import { hostBuildId } from '../shared/build';
+import type { Runtime } from '../shared/own-node';
 import { readAppSettings, writeAppSettings } from './app-settings';
 import { claudeLoggedIn, codexLoggedIn, detectVersion, identify } from './cli/probe';
-import { findOnPath, installKey, resolveChosen, resolveCli, type ResolvedCommand } from './cli/resolve';
+import { findOnPath, installKey, needsNode, resolveChosen, resolveCli, type ResolvedCommand, type Where } from './cli/resolve';
 import { olderHosts } from './host-client';
 import { Told, words, type Lang, type Words } from './words';
 
@@ -37,29 +38,36 @@ const PRODUCT: Record<Vendor, RegExp> = { claude: /claude code/i, codex: /codex/
 export class CliChoiceError extends Told {}
 
 /** Why a chosen file cannot run, in the words the user reads. */
-const unusable = (file: string): Words => (existsSync(file) ? words('실행할 수 있는 프로그램이 아닙니다.', 'It is not a program that can run.') : words('파일이 없습니다.', 'There is no such file.'));
+function unusable(file: string, where: Where): Words {
+  if (!existsSync(file)) return words('파일이 없습니다.', 'There is no such file.');
+  if (needsNode(file, where)) return words('Node.js 스크립트인데 실행할 node를 찾지 못했습니다.', 'It is a Node.js script, and no node was found to run it.');
+  return words('실행할 수 있는 프로그램이 아닙니다.', 'It is not a program that can run.');
+}
 
-/** What is known of a CLI, before it is said in a language: why a chosen file cannot run is kept in both. */
-type Probed = Omit<CliStatus, 'chosenError'> & { chosenError?: Words };
+/**
+ * What is known of a CLI, before it is said in a language: why a chosen file cannot run is kept in
+ * both, and `needsNode` says that PATH has it only as a script nothing here can start.
+ */
+type Probed = Omit<CliStatus, 'chosenError'> & { chosenError?: Words; needsNode?: boolean };
 type Facts = Omit<EnvReport, 'messages' | 'clis'> & { clis: Record<Vendor, Probed> };
 
-const spoken = ({ chosenError, ...status }: Probed, lang: Lang): CliStatus => ({ ...status, ...(chosenError ? { chosenError: chosenError[lang] } : {}) });
+const spoken = ({ chosenError, needsNode: _, ...status }: Probed, lang: Lang): CliStatus => ({ ...status, ...(chosenError ? { chosenError: chosenError[lang] } : {}) });
 
 /**
  * The installs of a CLI: those on PATH, in PATH order (the first is the one the
  * user's shell runs), then the file the user chose if it is not one of them.
  * The chosen one is launched; one that cannot run launches nothing.
- * `searchPath` stands in for PATH where a check names its own folders.
+ * `where` is the PATH they are looked for on, and the runtime that asks.
  */
-async function probeCli(vendor: Vendor, chosen: string | null, searchPath?: string): Promise<Probed> {
-  const onPath = resolveCli(vendor, searchPath === undefined ? process.env : { ...process.env, PATH: searchPath });
+async function probeCli(vendor: Vendor, chosen: string | null, where: Required<Where>): Promise<Probed> {
+  const onPath = resolveCli(vendor, where.env, where.runtime);
   const found: Array<ResolvedCommand & { onPath: boolean }> = onPath.map((r) => ({ ...r, onPath: true }));
   let selected: number | null = found.length ? 0 : null;
   let chosenError: Words | undefined;
   if (chosen) {
-    const resolved = resolveChosen(chosen);
+    const resolved = resolveChosen(chosen, where);
     if (!resolved) {
-      chosenError = unusable(chosen);
+      chosenError = unusable(chosen, where);
       selected = null;
     } else {
       const same = found.findIndex((r) => installKey(r) === installKey(resolved));
@@ -73,7 +81,8 @@ async function probeCli(vendor: Vendor, chosen: string | null, searchPath?: stri
   let loggedIn: boolean | null = null;
   const launched = selected === null ? undefined : installs[selected];
   if (launched) loggedIn = vendor === 'claude' ? await claudeLoggedIn(launched) : await codexLoggedIn(launched);
-  return { vendor, installs, selected, loggedIn, chosen, ...(chosenError ? { chosenError } : {}) };
+  const nodeless = !found.length && findOnPath(vendor, where.env).some((hit) => needsNode(hit, where));
+  return { vendor, installs, selected, loggedIn, chosen, ...(chosenError ? { chosenError } : {}), ...(nodeless ? { needsNode: true } : {}) };
 }
 
 /** What a look at the machine found: the facts of a report, and what decides its words about hooks. */
@@ -106,7 +115,10 @@ function messagesFor(report: Facts, hooks: HookReach, lang: Lang): EnvMessage[] 
       continue;
     }
     if (!status.installs.length) {
-      if (claude.installs.length || codex.installs.length) {
+      if (status.needsNode) {
+        // Only the desktop app's own Node can come here: a node of the user's runs the script itself.
+        messages.push({ id: `ENV_${id}_NEEDS_NODE`, level: 'warn', text: say(`${name}가 Node.js 스크립트로 설치되어 있는데, 실행할 node를 찾지 못했습니다.`, `${name} is installed as a Node.js script, and no node was found to run it.`) });
+      } else if (claude.installs.length || codex.installs.length) {
         messages.push({ id: `ENV_${id}_MISSING`, level: 'info', text: say(`${name}가 설치되어 있지 않습니다.`, `${name} is not installed.`), command: INSTALL_COMMAND[status.vendor] });
       }
       continue;
@@ -187,7 +199,14 @@ export class EnvService {
     private readonly stateDir: string | undefined = host?.stateDir,
     /** Where the CLIs are looked for, written as a PATH: this process's own, unless a check names its folders. */
     private readonly searchPath?: string,
+    /** The Node that runs this: a script of the user's is started another way on the desktop app's own. */
+    private readonly runtime: Runtime = process,
   ) {}
+
+  /** Where a CLI, and a node for one that is a script, are looked for. */
+  private where(): Required<Where> {
+    return { env: this.searchPath === undefined ? process.env : { ...process.env, PATH: this.searchPath }, runtime: this.runtime };
+  }
 
   /** The report, in the language of whoever asks: a page says which it speaks, a terminal is told in Korean. */
   async report(refresh = false, lang: Lang = 'ko'): Promise<EnvReport> {
@@ -213,8 +232,8 @@ export class EnvService {
     else {
       const chosen = file.trim().replace(/^"(.*)"$/, '$1');
       if (!path.isAbsolute(chosen)) throw new CliChoiceError(words('전체 경로를 입력하세요.', 'Enter the full path.'));
-      const resolved = resolveChosen(chosen);
-      if (!resolved) throw new CliChoiceError(unusable(chosen));
+      const resolved = resolveChosen(chosen, this.where());
+      if (!resolved) throw new CliChoiceError(unusable(chosen, this.where()));
       const { version, text } = await identify(resolved);
       if (!version) throw new CliChoiceError(words('버전을 확인하지 못했습니다.', 'Its version could not be read.'));
       if (!PRODUCT[vendor].test(text)) throw new CliChoiceError(words(`${VENDOR_NAMES[vendor]}가 아닙니다. (${text.split('\n')[0]})`, `It is not ${VENDOR_NAMES[vendor]}. (${text.split('\n')[0]})`));
@@ -238,7 +257,8 @@ export class EnvService {
   private async build(): Promise<Found> {
     const major = Number(process.versions.node.split('.')[0]);
     const chosen = this.stateDir ? readAppSettings(this.stateDir).cli : {};
-    const [claude, codex] = await Promise.all([probeCli('claude', chosen.claude ?? null, this.searchPath), probeCli('codex', chosen.codex ?? null, this.searchPath)]);
+    const where = this.where();
+    const [claude, codex] = await Promise.all([probeCli('claude', chosen.claude ?? null, where), probeCli('codex', chosen.codex ?? null, where)]);
     const facts: Facts = {
       node: { version: process.versions.node, major, supported: major >= 18, eol: EOL_MAJORS.has(major) },
       platform: process.platform,

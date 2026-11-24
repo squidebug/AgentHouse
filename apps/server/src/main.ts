@@ -2,11 +2,12 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findOnPath } from './web/cli/resolve';
+import { findOnPath, scriptNode } from './web/cli/resolve';
 import { doctor } from './web/doctor-command';
 import { askSessions } from './claude/sessions';
 import { HostClient, stopHosts } from './web/host-client';
-import { childEnv } from './shared/child-env';
+import { childEnv, envWithout } from './shared/child-env';
+import { RUN_AS_NODE } from './shared/own-node';
 import { defaultStateDir, webLogger } from './shared/state';
 import { createAgentHouseServer } from './web/http/server';
 import { forgetWebServer, recordWebServer, runningWebServer, stopWebServer } from './web/instance';
@@ -45,11 +46,12 @@ function parseArgs(argv: string[]): Args {
   return args;
 }
 
-// By absolute path: a bare name could run a same-named file from the current folder.
+// By absolute path: a bare name could run a same-named file from the current folder. What it opens
+// is a program of the user's: it is not told to run as node, as this server may have been.
 function openBrowser(url: string): void {
   const opener =
     process.platform === 'win32' ? systemTool('explorer.exe') : process.platform === 'darwin' ? '/usr/bin/open' : findOnPath('xdg-open')[0];
-  if (opener) execFile(opener, [url], { windowsHide: true }, () => {});
+  if (opener) execFile(opener, [url], { windowsHide: true, env: envWithout(process.env, [RUN_AS_NODE]) }, () => {});
 }
 
 /** `--stop`: ends the web server, every session and the session host, and hosts of older protocol versions too. */
@@ -115,6 +117,7 @@ async function main(): Promise<void> {
   process.on('unhandledRejection', report('unhandled'));
 
   const host = await HostClient.connect({ stateDir, spawn: true });
+  const fakeNode = args.allowFake ? scriptNode(null) : null;
   const app = await createAgentHouseServer({
     // The default port keeps bookmarks and logins working; the next ones if it is taken.
     port: args.port ?? DEFAULT_PORT,
@@ -128,8 +131,9 @@ async function main(): Promise<void> {
     defaultCwd: args.cwd ?? process.cwd(),
     ...(existsSync(path.join(webDist, 'index.html')) && !dev ? { webDist } : {}),
     // With the test double allowed it also stands in for Claude Code's list of sessions: a check
-    // shows the sessions it made up, never the ones the user really has open.
-    ...(args.allowFake ? { fakeAgentPath, claudeSessions: () => askSessions({ file: process.execPath, args: [fakeAgentPath, 'agents', '--json'] }, childEnv()) } : {}),
+    // shows the sessions it made up, never the ones the user really has open. It is a script of the
+    // user's as a CLI is: with no node to run it, nothing is asked.
+    ...(args.allowFake ? { fakeAgentPath, claudeSessions: fakeNode ? () => askSessions({ file: fakeNode, args: [fakeAgentPath, 'agents', '--json'] }, childEnv()) : null } : {}),
   });
   if (!dev) recordWebServer(stateDir, { port: app.port, url: app.url, key: app.key });
 

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isAlive } from '../shared/kill-tree';
 import { probeHost } from '../shared/host-link';
+import { ownNode } from '../shared/own-node';
 import { createSessionHost } from './server';
 import { defaultStateDir, hostLogger, readState } from '../shared/state';
 
@@ -36,8 +37,10 @@ async function main(): Promise<void> {
     // Started by a web server: start the real host as a separate windowless
     // process and leave at once. The host then belongs to no process tree, so
     // stopping the web server with a tree kill (taskkill /T) cannot reach it.
-    const child = spawn(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), ...argv.filter((a) => a !== '--detach')], {
+    const own = ownNode();
+    const child = spawn(own.file, [...process.execArgv, fileURLToPath(import.meta.url), ...argv.filter((a) => a !== '--detach')], {
       cwd: process.cwd(),
+      env: { ...process.env, ...own.env },
       detached: true,
       stdio: 'ignore',
       windowsHide: true,

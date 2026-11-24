@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { childEnv, envWithout } from '../src/shared/child-env';
+import { inElectron, ownNode, RUN_AS_NODE, type Runtime } from '../src/shared/own-node';
+import { needsNode, resolveShim, scriptNode } from '../src/web/cli/resolve';
+import { EnvService } from '../src/web/doctor';
+import { installFakeClaude } from './helpers';
+
+const isWindows = process.platform === 'win32';
+const windowsOnly = { skip: !isWindows };
+// The desktop app's Node, as a process on it describes itself, and a node of the user's.
+const app: Runtime = { execPath: path.join(os.tmpdir(), 'AgentHouse', 'AgentHouse.exe'), versions: { node: '24.22.3', electron: '45.4.1' } };
+const plain: Runtime = { execPath: process.execPath, versions: { node: process.versions.node } };
+
+/** A file that passes for node in a folder. */
+function nodeIn(dir: string): string {
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, isWindows ? 'node.exe' : 'node');
+  writeFileSync(file, '');
+  if (!isWindows) chmodSync(file, 0o755);
+  return file;
+}
+
+test("AgentHouse's own scripts start on the runtime that runs this one", () => {
+  assert.equal(inElectron(plain), false);
+  assert.deepEqual(ownNode(plain), { file: process.execPath, env: {} }, "a node of the user's needs nothing besides");
+  assert.equal(inElectron(app), true);
+  assert.deepEqual(ownNode(app), { file: app.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } }, "the app's exe runs a script only with the variable");
+  assert.equal(inElectron(), false, "the tests run on a node of the user's");
+});
+
+test("what makes the app's exe run as node is not passed on to a session", () => {
+  const env = childEnv({ PATH: '/bin', ELECTRON_RUN_AS_NODE: '1', ELECTRON_ENABLE_LOGGING: '1' });
+  assert.equal(env[RUN_AS_NODE], undefined, 'an editor started from the session would run as node with it');
+  assert.equal(env.ELECTRON_ENABLE_LOGGING, '1', "the user's own settings for Electron apps are kept");
+  assert.deepEqual(envWithout({ PATH: '/bin', ELECTRON_RUN_AS_NODE: '1', CLAUDECODE: '1' }, [RUN_AS_NODE]), { PATH: '/bin', CLAUDECODE: '1' }, 'nor to anything else that is started, which keeps the rest');
+});
+
+test('on Windows a variable is the same in any case', windowsOnly, () => {
+  const env = childEnv({ Electron_Run_As_Node: '1', ClaudeCode: '1', Path: 'C:\\bin' });
+  assert.deepEqual(Object.keys(env).sort(), ['COLORTERM', 'Path', 'TERM']);
+});
+
+test("a script of the user's runs on a node of the user's, never on the app's own", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'agenthouse-node-'));
+  try {
+    const onPath = nodeIn(path.join(root, 'bin'));
+    const env = { PATH: [path.join(root, 'empty'), path.join(root, 'bin')].join(path.delimiter) };
+    assert.equal(scriptNode(null, { runtime: plain, env: { PATH: '' } }), process.execPath, 'the node that runs the server runs it');
+    assert.equal(scriptNode(null, { runtime: app, env }), onPath, "the app's exe is no terminal program: the first node on PATH");
+    assert.equal(scriptNode(null, { runtime: app, env: { PATH: '' } }), null, 'without one the script cannot run');
+    const beside = nodeIn(path.join(root, 'npm'));
+    assert.equal(scriptNode(path.join(root, 'npm'), { runtime: app, env }), beside, 'the node beside a shim comes first, as the shim itself says');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("in the desktop app an npm shim's script resolves to a node of the user's, or to nothing", windowsOnly, () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'agenthouse-shim-'));
+  try {
+    const script = path.join(dir, 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js');
+    mkdirSync(path.dirname(script), { recursive: true });
+    writeFileSync(script, '');
+    const shim = path.join(dir, 'npm', 'claude.cmd');
+    const text = '@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n';
+    writeFileSync(shim, text);
+    const onPath = nodeIn(path.join(dir, 'bin'));
+    const withNode = { runtime: app, env: { PATH: path.join(dir, 'bin') } };
+    const without = { runtime: app, env: { PATH: '' } };
+    assert.deepEqual(resolveShim(shim, text, withNode), { file: onPath, args: [script] });
+    assert.equal(needsNode(shim, withNode), false);
+    assert.equal(resolveShim(shim, text, without), null, 'nothing a terminal can run');
+    assert.equal(needsNode(shim, without), true, 'and the reason is known');
+    assert.equal(needsNode(shim, { runtime: plain, env: { PATH: '' } }), false, "a node of the user's runs it itself");
+    const beside = nodeIn(path.join(dir, 'npm'));
+    assert.deepEqual(resolveShim(shim, text, without), { file: beside, args: [script] });
+
+    // A shim to a native program is the same on any runtime.
+    const exe = path.join(dir, 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
+    mkdirSync(path.dirname(exe), { recursive: true });
+    writeFileSync(exe, '');
+    const native = '@ECHO off\r\n"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*\r\n';
+    assert.deepEqual(resolveShim(shim, native, without), { file: exe, args: [] });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the environment check says so when a CLI is a script and no node is there to run it', windowsOnly, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'agenthouse-nodeless-'));
+  try {
+    const bin = path.join(dir, 'bin');
+    installFakeClaude(bin);
+    // Only its own folder is searched, for the CLI and for a node: it holds the shim and its script.
+    const report = await new EnvService(dir, undefined, undefined, bin, app).report(true);
+    assert.deepEqual(report.clis.claude.installs, [], 'not listed: nothing here can start it');
+    const said = report.messages.find((m) => m.id === 'ENV_CLAUDE_NEEDS_NODE');
+    assert.equal(said?.level, 'warn', JSON.stringify(report.messages));
+    assert.match(said?.text ?? '', /node/);
+    assert.equal((await new EnvService(dir, undefined, undefined, bin, app).report(true, 'en')).messages.find((m) => m.id === 'ENV_CLAUDE_NEEDS_NODE')?.text, 'Claude Code is installed as a Node.js script, and no node was found to run it.');
+    assert.ok(!report.messages.some((m) => m.id === 'ENV_CODEX_NEEDS_NODE'), 'only of the CLI it is true of');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

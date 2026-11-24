@@ -19,6 +19,7 @@ import {
   type SpawnSpec,
 } from '../shared/host-protocol';
 import { hostAuth, openControl, probeHost, type ControlLink } from '../shared/host-link';
+import { ownNode } from '../shared/own-node';
 import { logFile, readAllStates, readState, runDir } from '../shared/state';
 import { Told, words } from './words';
 
@@ -55,12 +56,14 @@ function hostCommand(): string[] {
 }
 
 function startHost(options: ConnectOptions): void {
-  const env = childEnv();
+  // The host is a script of AgentHouse's own: it runs on the Node that runs this server.
+  const own = ownNode();
+  const env = { ...childEnv(), ...own.env };
   if (options.webToken) env.AGENTHOUSE_WEB_TOKEN = options.webToken;
   // `--detach` makes the host start itself once more and leave, so it ends up
   // nobody's child and outlives this process. The home folder as its working
   // directory keeps it from locking the folder AgentHouse was started in.
-  const launcher = spawn(process.execPath, [...hostCommand(), '--detach', '--state-dir', options.stateDir, ...(options.hostArgs ?? [])], {
+  const launcher = spawn(own.file, [...hostCommand(), '--detach', '--state-dir', options.stateDir, ...(options.hostArgs ?? [])], {
     cwd: os.homedir(),
     env,
     detached: true,

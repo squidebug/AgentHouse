@@ -1,3 +1,5 @@
+import { RUN_AS_NODE } from './own-node';
+
 // Markers an agent CLI sets for the processes it runs. When AgentHouse itself is
 // started from inside a Claude Code or Codex session, they would make every
 // session it launches think it is that session's child (Claude then stops saving
@@ -20,12 +22,25 @@ const INHERITED_SESSION_VARS = [
   'CODEX_SANDBOX_NETWORK_DISABLED',
 ];
 
-/** The environment a CLI starts with: the web server's own, minus session markers and AgentHouse secrets. */
-export function childEnv(source: NodeJS.ProcessEnv = process.env): Record<string, string> {
+// Windows takes a variable's name in any case, and a process started from another shell may have it in another.
+const sameCase = process.platform === 'win32' ? (name: string) => name.toUpperCase() : (name: string) => name;
+
+/** A copy of an environment without the variables named. */
+export function envWithout(source: NodeJS.ProcessEnv, names: readonly string[]): Record<string, string> {
+  const dropped = new Set(names.map(sameCase));
   const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(source)) if (value !== undefined) env[key] = value;
+  for (const [key, value] of Object.entries(source)) if (value !== undefined && !dropped.has(sameCase(key))) env[key] = value;
+  return env;
+}
+
+/**
+ * The environment a CLI starts with: the web server's own, minus session markers,
+ * AgentHouse secrets and what makes the desktop app's exe run as node (the
+ * server's own environment has it there).
+ */
+export function childEnv(source: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const env = envWithout(source, [...INHERITED_SESSION_VARS, RUN_AS_NODE]);
   env.TERM = 'xterm-256color';
   env.COLORTERM = 'truecolor';
-  for (const name of INHERITED_SESSION_VARS) delete env[name];
   return env;
 }
