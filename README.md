@@ -37,6 +37,14 @@ Draws what runs under which session. Map is a tree of sessions, sub-agents, back
 
 The Claude plan's 5-hour and weekly windows and what each day took, over the last seven days, as graphs or as a table, with where the week is heading at the pace so far.
 
+### Desktop app (Windows)
+
+The same page in a window of its own instead of a browser tab. The servers and the sessions are the same.
+
+- **Keys for the terminal**: `Ctrl+W`, `Ctrl+T`, `Ctrl+R`, `F5` and the other keys a browser keeps for itself go to the terminal.
+- **Stays in the tray**: with its window closed it still announces the sessions waiting for you, and the taskbar icon shows how many. Quitting it leaves the sessions running.
+- **No Node.js needed**: the servers and the session host run on the runtime inside the app, which packs into one folder.
+
 ### Also
 
 - **Sessions started elsewhere**: a Claude Code session started in a terminal or an editor shows too, marked External, read-only.
@@ -61,6 +69,9 @@ pnpm install
 pnpm build
 pnpm start   # prints a login address and opens it in the browser
 pnpm stop    # ends every session and the session host
+
+pnpm desktop        # opens the desktop app instead of the browser (Windows)
+pnpm desktop:pack   # packs it into a folder that runs without Node.js: apps/desktop/out
 ```
 
 Built and checked on Windows 11. It is written to run on macOS and Linux as well, but has not been checked there yet. Codex CLI can be started in a terminal too, without a status view, and has not been tried with a real Codex install.
