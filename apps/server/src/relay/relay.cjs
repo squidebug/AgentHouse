@@ -73,12 +73,20 @@ function shellFor(command) {
   return [powershell, ['-NoProfile', '-NonInteractive', '-Command', command]];
 }
 
+// The environment the user's own command starts with: this one's, without what made the desktop
+// app's exe run this script as node. The command may start anything, an Electron app among it.
+function userEnv() {
+  const env = {};
+  for (const name of Object.keys(process.env)) if (name.toUpperCase() !== 'ELECTRON_RUN_AS_NODE') env[name] = process.env[name];
+  return env;
+}
+
 function runStatusCommand(command, input) {
   return new Promise((resolve) => {
     const [shell, args] = shellFor(command);
     let child;
     try {
-      child = spawn(shell, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+      child = spawn(shell, args, { env: userEnv(), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     } catch {
       return resolve(Buffer.alloc(0));
     }

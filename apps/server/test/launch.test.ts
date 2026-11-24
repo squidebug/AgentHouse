@@ -4,7 +4,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { buildLaunch, HOOK_EVENTS, LaunchError, sessionTitle, stateFolderRules } from '../src/web/cli/launch';
+import { buildLaunch, HOOK_EVENTS, LaunchError, relayCommand, sessionTitle, stateFolderRules } from '../src/web/cli/launch';
+import { relayPath } from '../src/relay/path';
+import type { Runtime } from '../src/shared/own-node';
 import { STATUS_EVENTS } from '../src/claude/status';
 import { versionAtLeast } from '../src/claude/versions';
 
@@ -75,6 +77,50 @@ test('an observed claude session gets relay hooks and keeps the user status line
     else process.env.CLAUDE_CONFIG_DIR = previous;
     await rm(configDir, { recursive: true, force: true });
   }
+});
+
+const isWindows = process.platform === 'win32';
+const slash = (file: string) => file.replace(/\\/g, '/');
+// The desktop app's Node, as a process on it describes itself: its exe in a folder a user's machine may have.
+const appNode: Runtime = { execPath: isWindows ? "C:\\Program Files\\Agent's House\\AgentHouse.exe" : "/opt/Agent's House/agenthouse", versions: { node: '24.22.3', electron: '45.4.1' } };
+
+test("with a node of the user's on PATH the relay runs on it, whatever runs the server", () => {
+  const config = path.join(os.tmpdir(), 'run', 'relay.json');
+  const line = { command: `node "${slash(relayPath())}" hook "${slash(config)}"` };
+  assert.deepEqual(relayCommand('hook', config, { nodeOnPath: true }), line);
+  assert.deepEqual(relayCommand('hook', config, { nodeOnPath: true, runtime: appNode, shell: 'powershell' }), line, 'one line that reads the same in every shell, so no shell is named');
+});
+
+test("without one the desktop app's Node runs the relay itself: its exe, told to be a node for that one command", () => {
+  const config = path.join(os.tmpdir(), "it's here", 'relay.json');
+  const told = (shell: 'bash' | 'powershell') => (isWindows ? { shell } : {});
+  const inBash = (file: string) => `'${slash(file).replace(/'/g, "'\\''")}'`;
+  assert.deepEqual(relayCommand('status', config, { nodeOnPath: false, runtime: appNode, shell: 'bash' }), {
+    command: `ELECTRON_RUN_AS_NODE=1 ${inBash(appNode.execPath)} ${inBash(relayPath())} 'status' ${inBash(config)}`,
+    ...told('bash'),
+  });
+  const inPowerShell = (file: string) => `'${slash(file).replace(/'/g, "''")}'`;
+  assert.deepEqual(relayCommand('status', config, { nodeOnPath: false, runtime: appNode, shell: 'powershell' }), {
+    command: `$env:ELECTRON_RUN_AS_NODE='1'; & ${inPowerShell(appNode.execPath)} ${inPowerShell(relayPath())} 'status' ${inPowerShell(config)}`,
+    ...told('powershell'),
+  });
+  // A node of the user's that is not on PATH: by its path, quoted for bash and sh, as before.
+  assert.deepEqual(relayCommand('status', config, { nodeOnPath: false, shell: 'powershell' }), { command: `${inBash(process.execPath)} ${inBash(relayPath())} 'status' ${inBash(config)}` });
+});
+
+test('a hook names the shell its command is written for, where the CLI is known to take that; a status line cannot', async () => {
+  const relay = { nodeOnPath: false, runtime: appNode, shell: 'powershell' as const };
+  const read = async (shells: boolean) => {
+    const spec = await buildLaunch({ vendor: 'claude' }, install, cwd, { observe: { port: 4321, token: 'secret', subagents: true, shells }, relay });
+    const settings = JSON.parse(readFileSync(spec.args[spec.args.indexOf('--settings') + 1] ?? '', 'utf8'));
+    await rm(spec.tempPaths[0] ?? '', { recursive: true, force: true });
+    return settings;
+  };
+  const named = await read(true);
+  assert.match(named.hooks.Stop[0].hooks[0].command, /^\$env:ELECTRON_RUN_AS_NODE='1'; & '/);
+  assert.equal(named.hooks.Stop[0].hooks[0].shell, isWindows ? 'powershell' : undefined, 'Windows has two shells; elsewhere there is one');
+  assert.deepEqual([named.statusLine.shell, named.subagentStatusLine.shell], [undefined, undefined]);
+  assert.equal((await read(false)).hooks.Stop[0].hooks[0].shell, undefined, 'an older CLI is not handed a key it may not know');
 });
 
 test("a claude session's file tools are kept out of AgentHouse's state folder", async () => {

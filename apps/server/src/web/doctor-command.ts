@@ -116,7 +116,8 @@ function hookCheck(report: EnvReport): Check {
   if (problem) return { level: 'warn', label: 'hook', detail: problem.text };
   if (process.platform !== 'win32') return { level: 'ok', label: 'hook', detail: 'sh' };
   const bash = gitBashPath();
-  return { level: 'ok', label: 'hook', detail: bash ? `Git Bash · ${bash}` : 'PowerShell · node' };
+  // Without Git Bash and without a node on PATH, only the desktop app's own Node gets here.
+  return { level: 'ok', label: 'hook', detail: bash ? `Git Bash · ${bash}` : findOnPath('node').length ? 'PowerShell · node' : 'PowerShell' };
 }
 
 function windowsCheck(build: number | null): Check[] {

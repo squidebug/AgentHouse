@@ -4,7 +4,7 @@ import path from 'node:path';
 import { VENDOR_NAMES, type CliInstall, type CliStatus, type EnvMessage, type EnvReport, type Vendor } from '@agenthouse/protocol';
 import { claudeHookBlocker, gitBashPath } from '../claude/settings';
 import { hostBuildId } from '../shared/build';
-import type { Runtime } from '../shared/own-node';
+import { inElectron, type Runtime } from '../shared/own-node';
 import { readAppSettings, writeAppSettings } from './app-settings';
 import { claudeLoggedIn, codexLoggedIn, detectVersion, identify } from './cli/probe';
 import { findOnPath, installKey, needsNode, resolveChosen, resolveCli, type ResolvedCommand, type Where } from './cli/resolve';
@@ -94,7 +94,10 @@ interface Found {
 /** What decides whether Claude's hooks (status, usage) can reach AgentHouse. */
 interface HookReach {
   blocker: 'managed' | 'user' | null;
-  /** Windows without Git Bash runs hooks in PowerShell; the relay command then needs node on PATH. */
+  /**
+   * Windows without Git Bash runs hooks in PowerShell. With no node on PATH either, a node of the
+   * user's has no command line for that shell; the desktop app's own Node writes one for it.
+   */
   noShell: boolean;
 }
 
@@ -268,7 +271,7 @@ export class EnvService {
     };
     const hooks: HookReach = {
       blocker: claudeHookBlocker(),
-      noShell: process.platform === 'win32' && !findOnPath('node').length && !gitBashPath(),
+      noShell: process.platform === 'win32' && !inElectron(this.runtime) && !findOnPath('node').length && !gitBashPath(),
     };
     const found = { facts, hooks };
     this.cached = { at: Date.now(), found };

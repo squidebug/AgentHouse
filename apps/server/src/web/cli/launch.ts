@@ -12,7 +12,8 @@ import {
 import { relayPath } from '../../relay/path';
 import { SESSION_ID } from '../../claude/sessions';
 import { STATUS_EVENTS } from '../../claude/status';
-import { userStatusLine } from '../../claude/settings';
+import { gitBashPath, userStatusLine } from '../../claude/settings';
+import { ownNode, type Runtime } from '../../shared/own-node';
 import { Told, words, type Words } from '../words';
 import { findOnPath } from './resolve';
 
@@ -60,6 +61,8 @@ export interface ObserveTarget {
   token: string;
   /** Also take over the sub-agent status line (its tasks carry each sub-agent's model and tokens). */
   subagents?: boolean;
+  /** Also name the shell a hook's command is written for, when it is written for one (`shell`, a key the CLI must know). */
+  shells?: boolean;
 }
 
 // The events the status reads, plus the sub-agent events for the agent tree.
@@ -67,27 +70,65 @@ export interface ObserveTarget {
 // relay once, so events nobody reads are left out.
 export const HOOK_EVENTS: readonly string[] = [...STATUS_EVENTS, 'SubagentStart', 'SubagentStop'];
 
-function shellQuote(value: string): string {
-  return `'${value.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`;
+/** A shell Claude Code runs a hook or a status line command with. What is written for bash reads the same in sh. */
+export type CommandShell = 'bash' | 'powershell';
+
+/** The one it runs them with here: Git Bash on Windows (PowerShell when Git Bash is missing), sh elsewhere. */
+export function commandShell(): CommandShell {
+  return process.platform === 'win32' && !gitBashPath() ? 'powershell' : 'bash';
+}
+
+// One argument as each shell takes it to the letter: between single quotes neither expands anything.
+const QUOTED: Record<CommandShell, (value: string) => string> = {
+  bash: (value) => `'${value.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`,
+  powershell: (value) => `'${value.replace(/\\/g, '/').replace(/'/g, "''")}'`,
+};
+
+/** A command line of the relay's, and the shell it is written for when it does not read the same in all of them. */
+export interface RelayCommand {
+  command: string;
+  shell?: CommandShell;
+}
+
+/** What decides the relay's command line; a test says what the machine would. */
+export interface RelayWhere {
+  /** The Node that runs this server. */
+  runtime?: Runtime;
+  /** Whether the bare name `node` finds one. */
+  nodeOnPath?: boolean;
+  shell?: CommandShell;
 }
 
 /**
  * The relay's command line. Claude runs hook and status line commands with
  * Git Bash on Windows (PowerShell when Git Bash is missing) and sh elsewhere.
- * A bare `node` with double-quoted paths reads the same in all of them. Only
- * when node is not on PATH is its absolute path used, quoted for bash and sh.
+ * A bare `node` with double-quoted paths reads the same in all of them, so a
+ * node of the user's on PATH runs the relay, whatever runs this server. Only
+ * without one is the server's own Node used, by its path:
+ * - a node of the user's, quoted for bash and sh;
+ * - the desktop app's, which is its exe told to be a node for this one command.
+ *   Each shell says that its own way, so the line is written for the one Claude
+ *   runs it with, and says which where there are two (Windows).
  */
-function relayCommand(mode: 'hook' | 'status' | 'subagent', configPath: string): string {
+export function relayCommand(mode: 'hook' | 'status' | 'subagent', configPath: string, where: RelayWhere = {}): RelayCommand {
   const files = [relayPath(), configPath].map((p) => p.replace(/\\/g, '/'));
-  if (findOnPath('node').length && files.every((p) => !/["$`]/.test(p))) return `node "${files[0]}" ${mode} "${files[1]}"`;
-  return [process.execPath, relayPath(), mode, configPath].map(shellQuote).join(' ');
+  const nodeOnPath = where.nodeOnPath ?? findOnPath('node').length > 0;
+  if (nodeOnPath && files.every((p) => !/["$`]/.test(p))) return { command: `node "${files[0]}" ${mode} "${files[1]}"` };
+  const own = ownNode(where.runtime);
+  const parts = [own.file, relayPath(), mode, configPath];
+  const given = Object.entries(own.env);
+  if (!given.length) return { command: parts.map(QUOTED.bash).join(' ') };
+  const shell = where.shell ?? commandShell();
+  const line = parts.map(QUOTED[shell]).join(' ');
+  const command = shell === 'powershell' ? `${given.map(([name, value]) => `$env:${name}='${value}'; `).join('')}& ${line}` : `${given.map(([name, value]) => `${name}=${value} `).join('')}${line}`;
+  return { command, ...(process.platform === 'win32' ? { shell } : {}) };
 }
 
 /**
  * Hooks and status lines that pass everything to the session host through the
  * relay. The user's own status lines keep showing: the relay runs them.
  */
-async function observeSettings(dir: string, target: ObserveTarget, cwd: string): Promise<Record<string, unknown>> {
+async function observeSettings(dir: string, target: ObserveTarget, cwd: string, where: RelayWhere): Promise<Record<string, unknown>> {
   const userLine = userStatusLine(cwd);
   const userAgentLine = target.subagents ? userStatusLine(cwd, process.env, 'subagentStatusLine') : null;
   const configPath = path.join(dir, 'relay.json');
@@ -98,10 +139,12 @@ async function observeSettings(dir: string, target: ObserveTarget, cwd: string):
     ...(userAgentLine ? { subagentCommand: userAgentLine.command } : {}),
   };
   await writeFile(configPath, JSON.stringify(config), { mode: 0o600 });
-  const hook = [{ hooks: [{ type: 'command', command: relayCommand('hook', configPath), async: true }] }];
+  // A hook can say which shell runs it; a status line cannot, and is run by the one the line is written for.
+  const asHook = relayCommand('hook', configPath, where);
+  const hook = [{ hooks: [{ type: 'command', command: asHook.command, async: true, ...(target.shells && asHook.shell ? { shell: asHook.shell } : {}) }] }];
   return {
-    statusLine: { type: 'command', command: relayCommand('status', configPath), ...(userLine?.padding !== undefined ? { padding: userLine.padding } : {}) },
-    ...(target.subagents ? { subagentStatusLine: { type: 'command', command: relayCommand('subagent', configPath) } } : {}),
+    statusLine: { type: 'command', command: relayCommand('status', configPath, where).command, ...(userLine?.padding !== undefined ? { padding: userLine.padding } : {}) },
+    ...(target.subagents ? { subagentStatusLine: { type: 'command', command: relayCommand('subagent', configPath, where).command } } : {}),
     hooks: Object.fromEntries(HOOK_EVENTS.map((name) => [name, hook])),
   };
 }
@@ -150,8 +193,11 @@ export async function buildLaunch(
     titles = [],
     guard,
     resume,
+    relay = {},
   }: {
     observe?: ObserveTarget;
+    /** What the relay's command line is written for: this machine, unless a test says otherwise. */
+    relay?: RelayWhere;
     tempRoot?: string;
     /** The titles of the sessions listed now. */
     titles?: readonly string[];
@@ -191,7 +237,7 @@ export async function buildLaunch(
       // Windows' ConPTY never forwards background-color queries, so Claude's
       // theme detection cannot see the app theme; tell it directly instead.
       if (opts.theme) settings.theme = opts.theme;
-      if (observe) Object.assign(settings, await observeSettings(dir, observe, cwd));
+      if (observe) Object.assign(settings, await observeSettings(dir, observe, cwd, relay));
       if (deny.length) settings.permissions = { deny };
       const settingsPath = path.join(dir, 'settings.json');
       await writeFile(settingsPath, JSON.stringify(settings));

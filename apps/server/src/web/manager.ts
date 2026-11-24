@@ -6,7 +6,7 @@ import path from 'node:path';
 import { VENDOR_NAMES, type AccountLimits, type CliStatus, type ComposeRequest, type LaunchOptions, type LinkKind, type SessionInfo, type SessionLink, type Vendor } from '@agenthouse/protocol';
 import { askSessions } from '../claude/sessions';
 import { claudeConfigDir } from '../claude/settings';
-import { AGENTS_JSON_SINCE, SUBAGENT_STATUS_LINE_SINCE, versionAtLeast } from '../claude/versions';
+import { AGENTS_JSON_SINCE, HOOK_SHELL_SINCE, SUBAGENT_STATUS_LINE_SINCE, versionAtLeast } from '../claude/versions';
 import { buildLaunch, LaunchError } from './cli/launch';
 import { scriptNode } from './cli/resolve';
 import { EnvService, INSTALL_COMMAND } from './doctor';
@@ -221,7 +221,9 @@ export class SessionManager extends EventEmitter {
     // line; the relay proves which session it speaks for with this token.
     const hookToken = opts.vendor === 'codex' ? null : randomBytes(24).toString('base64url');
     const spec = await buildLaunch(opts, install, cwd, {
-      ...(hookToken ? { observe: { port: this.options.host.port, token: hookToken, subagents: versionAtLeast(install.version, SUBAGENT_STATUS_LINE_SINCE) } } : {}),
+      ...(hookToken
+        ? { observe: { port: this.options.host.port, token: hookToken, subagents: versionAtLeast(install.version, SUBAGENT_STATUS_LINE_SINCE), shells: versionAtLeast(install.version, HOOK_SHELL_SINCE) } }
+        : {}),
       tempRoot: this.options.host.runDir,
       titles: this.list().map((session) => session.title),
       guard: this.options.host.stateDir,

@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { relayPath } from '../src/relay/path';
+import type { Runtime } from '../src/shared/own-node';
+import { relayCommand } from '../src/web/cli/launch';
 
 interface Received {
   path: string | undefined;
@@ -117,6 +119,48 @@ describe('hook relay', () => {
     // SHELL as Cygwin sets it. Windows would look for it on the current drive, where any account may put a file.
     const driveless = await runRelay('status', config, '{}', { SHELL: '/usr/bin/bash', CLAUDE_CODE_GIT_BASH_PATH: undefined });
     assert.deepEqual([driveless.code, driveless.stdout], [0, 'installed-bash'], 'nor a path without its drive');
+  });
+
+  test("what made the desktop app's exe run the relay is not passed on to the user's command", { skip: !shell }, async () => {
+    const command = 'cat > /dev/null; printf "[%s]" "$ELECTRON_RUN_AS_NODE"';
+    const result = await runRelay('status', { port, token: 'secret', statusCommand: command }, '{}', { SHELL: shell, ELECTRON_RUN_AS_NODE: '1' });
+    assert.deepEqual([result.code, result.stdout], [0, '[]'], 'a status line that starts an Electron app would get a node instead');
+  });
+
+  test("the command line for the desktop app's Node reads right in each shell Claude runs it with", { skip: !shell }, async () => {
+    // node stands in for the app's exe (it takes the variable for nothing): what is checked is how a shell reads the line,
+    // with a folder a user's machine may have.
+    const standIn: Runtime = { execPath: process.execPath, versions: { node: process.versions.node, electron: '45.4.1' } };
+    const odd = path.join(dir, "it's a 폴더 $HOME (x86)");
+    await mkdir(odd, { recursive: true });
+    const configPath = path.join(odd, 'relay.json');
+    await writeFile(configPath, JSON.stringify({ port, token: 'app-secret', statusCommand: 'cat > /dev/null; printf "[%s]" "$ELECTRON_RUN_AS_NODE"' }));
+    const through = (file: string, args: string[], input: string) =>
+      new Promise<{ code: number | null; stdout: string }>((resolve) => {
+        const child = spawn(file, args, { stdio: ['pipe', 'pipe', 'ignore'] });
+        const out: Buffer[] = [];
+        child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
+        child.on('close', (code) => resolve({ code, stdout: Buffer.concat(out).toString('utf8') }));
+        child.stdin.end(input);
+      });
+    const arrived = (body: string) => received.some((r) => r.auth === 'Bearer app-secret' && r.body === body);
+
+    const inBash = { runtime: standIn, nodeOnPath: false, shell: 'bash' as const };
+    const event = JSON.stringify({ hook_event_name: 'Stop', session_id: 'app-bash', note: '한글 "quoted" $HOME' });
+    assert.deepEqual(await through(shell!, ['-c', relayCommand('hook', configPath, inBash).command], event), { code: 0, stdout: '' });
+    assert.ok(arrived(event), 'the event reached the host');
+    // The variable is the relay's alone: the user's own status line command starts without it.
+    assert.deepEqual(await through(shell!, ['-c', relayCommand('status', configPath, inBash).command], '{"status":"bash"}'), { code: 0, stdout: '[]' });
+    assert.ok(arrived('{"status":"bash"}'));
+
+    if (process.platform !== 'win32') return;
+    const powershell = `${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
+    const inPowerShell = { runtime: standIn, nodeOnPath: false, shell: 'powershell' as const };
+    const other = JSON.stringify({ hook_event_name: 'Stop', session_id: 'app-powershell', note: '한글 "quoted" $HOME' });
+    assert.deepEqual(await through(powershell, ['-NoProfile', '-NonInteractive', '-Command', relayCommand('hook', configPath, inPowerShell).command], other), { code: 0, stdout: '' });
+    assert.ok(arrived(other), 'the event reached the host through PowerShell');
+    assert.deepEqual(await through(powershell, ['-NoProfile', '-NonInteractive', '-Command', relayCommand('status', configPath, inPowerShell).command], '{"status":"powershell"}'), { code: 0, stdout: '[]' });
+    assert.ok(arrived('{"status":"powershell"}'));
   });
 
   test('without a status line of the user it prints nothing', async () => {
