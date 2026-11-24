@@ -28,7 +28,7 @@ interface Args {
   stop: boolean;
   /** `doctor`: check the environment and exit. */
   doctor: boolean;
-  /** Started by the desktop app, which holds this server's stdin for as long as it runs: the server ends when that closes. */
+  /** Started by the desktop app, which holds this server's stdin and closes it to end the server as Ctrl+C would. */
   desktop: boolean;
 }
 
@@ -168,8 +168,10 @@ async function main(): Promise<void> {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
   if (args.desktop) {
-    // The app's end of the pipe closes when it quits, and when it dies: no signal reaches a
-    // process on Windows, and a server left behind would keep the port and the record.
+    // The app closes its end of the pipe when it quits, which is how it asks for this ending on
+    // Windows, where no signal reaches a process. An app that dies closes it too. (On Windows the
+    // system then ends this process with it, before it can tidy up: its record stays, and the next
+    // start takes it for what it is, the record of a server that is gone.)
     const gone = () => void shutdown('SIGTERM');
     process.stdin.on('end', gone).on('close', gone).on('error', gone);
     process.stdin.resume();

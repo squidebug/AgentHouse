@@ -44,7 +44,7 @@ test('started by the desktop app, the web server ends when the app lets go of it
     assert.equal(await new Promise((resolve) => second.once('exit', resolve)), 0);
     assert.equal(server.exitCode, null, 'the first one goes on');
 
-    // The app is gone (it quit, or it died): its end of the pipe closes, and the server ends as it does at Ctrl+C.
+    // The app quits: it closes its end of the pipe, and the server ends as it does at Ctrl+C.
     const ended = new Promise((resolve) => server.once('exit', resolve));
     server.stdin!.end();
     assert.ok(await waitFor(() => server.exitCode !== null, 10_000), 'it ends by itself');
