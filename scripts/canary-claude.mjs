@@ -20,13 +20,18 @@
 //       AgentHouse (by its name, idle, read-only), AgentHouse's own session is not listed a second
 //       time, and it is gone once it ends.
 //       These run in a folder of their own in the temp folder; the first run tells Claude to trust it.
+//   Any of them with --runtime electron: the servers run on the Node inside Electron, as the desktop
+//       app runs them. With --no-node the servers see no node on PATH (as on a machine without Node.js),
+//       so the relay runs on the Node that runs them; the Claude Code your shell runs is then chosen by
+//       its file, since it may be found through the same folder as node.
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { serverRuntime } from './server-runtime.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const main = path.join(root, 'apps/server/dist/main.js');
@@ -44,7 +49,10 @@ const home = mkdtempSync(path.join(tmp, 'agenthouse-canary-'));
 // One fixed folder for the scenario's files: Claude asks to trust a new folder
 // once and remembers it, so reusing it keeps that list from growing.
 const work = path.join(tmp, 'agenthouse-canary-work');
-const env = { ...process.env, AGENTHOUSE_HOME: home };
+const runtime = serverRuntime();
+const withoutNode = process.argv.includes('--no-node');
+// The servers' environment. A Claude Code the canary starts itself (--external) gets the canary's own.
+const env = { ...process.env, AGENTHOUSE_HOME: home, ...runtime.env };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let failures = 0;
 const check = (ok, label, detail = '') => {
@@ -53,7 +61,26 @@ const check = (ok, label, detail = '') => {
   return ok;
 };
 
-const server = spawn(process.execPath, [main, '--port', '0', '--json', '--cwd', root], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+/** The first program of that name in the folders of a PATH, as a shell would find it (on Windows a .exe or a .cmd). */
+function onPath(name, folders) {
+  for (const dir of folders) {
+    for (const ext of process.platform === 'win32' ? ['.exe', '.cmd'] : ['']) {
+      const file = path.join(dir, name + ext);
+      if (path.isAbsolute(dir) && existsSync(file)) return file;
+    }
+  }
+  return null;
+}
+// --no-node: the folders that hold a node leave the servers' PATH. The Claude Code found before that is chosen by its file below.
+let shellClaude = null;
+if (withoutNode) {
+  const key = Object.keys(env).find((name) => name.toUpperCase() === 'PATH') ?? 'PATH';
+  const folders = (env[key] ?? '').split(path.delimiter).filter(Boolean);
+  shellClaude = onPath('claude', folders);
+  env[key] = folders.filter((dir) => !onPath('node', [dir])).join(path.delimiter);
+}
+
+const server = spawn(runtime.file, [main, '--port', '0', '--json', '--cwd', root], { env, stdio: ['ignore', 'pipe', 'inherit'] });
 const { port, key } = JSON.parse(await new Promise((resolve) => createInterface({ input: server.stdout }).once('line', resolve)));
 const origin = `http://127.0.0.1:${port}`;
 const headers = { authorization: `Bearer ${key}`, origin, 'content-type': 'application/json' };
@@ -479,6 +506,22 @@ async function runExternal(id) {
   }
 }
 
+/** A hook of the session just started, as its settings file has it (the one session whose files the state folder holds). */
+function relayHook() {
+  try {
+    const runs = path.join(home, 'run');
+    for (const protocol of readdirSync(runs)) {
+      for (const dir of readdirSync(path.join(runs, protocol))) {
+        const hook = JSON.parse(readFileSync(path.join(runs, protocol, dir, 'settings.json'), 'utf8')).hooks?.SessionStart?.[0]?.hooks?.[0];
+        if (hook) return hook;
+      }
+    }
+  } catch {
+    // nothing written there
+  }
+  return null;
+}
+
 let session = null;
 try {
   // The scenario and the resumed conversation stay out of this repository's own Claude history.
@@ -500,12 +543,22 @@ try {
     ...(withTurn ? { model: 'haiku', effort: 'low', permissionMode: 'manual' } : {}),
     ...(apart ? { cwd: work } : {}),
   };
+  if (withoutNode) {
+    const chosen = shellClaude ? await api('PUT', '/api/cli/claude', { path: shellClaude }) : null;
+    if (!check(chosen?.status === 200, 'no node on PATH: the Claude Code the shell runs is chosen by its file', chosen ? `HTTP ${chosen.status} ${chosen.json?.error ?? ''}` : 'no claude on PATH')) throw new Error('no Claude Code to run');
+  }
   const created = await api('POST', '/api/sessions', options);
   if (!check(created.status === 201, 'session starts', `HTTP ${created.status}`)) throw new Error(created.json?.error ?? 'not created');
   session = created.json.id;
   const id = session;
   const term = terminal(id);
   if (apart) await trustFolder(id, term);
+
+  // What Claude was given to run as the relay: the session's own settings file, in the canary's state folder.
+  const hook = relayHook();
+  const relay = !hook ? 'not found' : /^node "/.test(hook.command) ? 'the node on PATH' : /ELECTRON_RUN_AS_NODE/.test(hook.command) ? `the Node inside Electron, written for ${hook.shell ?? 'sh'}` : 'the node that runs the servers, by its path';
+  console.log(`INFO  servers on ${runtime.name}; the relay runs on ${relay}`);
+  if (withoutNode) check(Boolean(hook) && relay !== 'the node on PATH', 'no node on PATH: the relay runs on the Node that runs the servers');
 
   const ready = await waitFor(id, (s) => s.status.value === 'idle', 30_000);
   if (!check(ready?.status.value === 'idle', 'hooks report in (idle after SessionStart)', describe(ready))) console.log(await term.text());
@@ -584,7 +637,7 @@ try {
   if (session) await api('DELETE', `/api/sessions/${session}`).catch(() => {});
   server.kill();
   try {
-    execFileSync(process.execPath, [main, '--stop'], { env, stdio: 'ignore' });
+    execFileSync(runtime.file, [main, '--stop'], { env, stdio: 'ignore' });
   } catch {
     // the host may already be gone
   }

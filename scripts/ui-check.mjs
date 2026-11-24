@@ -12,8 +12,9 @@
 // of them all (index.html): light next to dark, and before next to after when
 // --before names the folder an earlier run was given as --out.
 // Uses throwaway state and Claude config folders, so it never touches real
-// sessions or ~/.claude.
-//   pnpm build && pnpm ui:check [-- --out <folder> [--before <folder>]] [-- --headed]
+// sessions or ~/.claude. With --runtime electron the servers run on the Node
+// inside Electron, as the desktop app runs them; the page is in Chrome either way.
+//   pnpm build && pnpm ui:check [-- --out <folder> [--before <folder>]] [-- --headed] [-- --runtime electron]
 import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -21,6 +22,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { serverRuntime } from './server-runtime.mjs';
 import { writePage } from './ui-page.mjs';
 import { writeOutsideSessions, writeSampleSession, writeUsageLog } from './ui-sample.mjs';
 
@@ -84,7 +86,8 @@ const home = path.join(scratch, 'home');
 const config = path.join(scratch, 'claude');
 const work = path.join(scratch, 'work');
 mkdirSync(work, { recursive: true });
-const env = { ...process.env, AGENTHOUSE_HOME: home, CLAUDE_CONFIG_DIR: config };
+const runtime = serverRuntime();
+const env = { ...process.env, AGENTHOUSE_HOME: home, CLAUDE_CONFIG_DIR: config, ...runtime.env };
 writeSampleSession({ home, config, cwd: work });
 // Plan usage for the top bar's chip and the usage screen: what its two windows stand at.
 const used = writeUsageLog({ home });
@@ -114,7 +117,7 @@ const check = (ok, label, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${detail ? `  (${detail})` : ''}`);
 };
 
-const server = spawn(process.execPath, [main, '--port', '0', '--json', '--allow-fake', '--cwd', work], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+const server = spawn(runtime.file, [main, '--port', '0', '--json', '--allow-fake', '--cwd', work], { env, stdio: ['ignore', 'pipe', 'inherit'] });
 const { url, port, key } = JSON.parse(await new Promise((resolve) => createInterface({ input: server.stdout }).once('line', resolve)));
 const origin = `http://127.0.0.1:${port}`;
 const browser = await chromium.launch({ channel: 'chrome', headless: !process.argv.includes('--headed') });
@@ -1207,7 +1210,7 @@ try {
   await browser.close();
   server.kill();
   try {
-    execFileSync(process.execPath, [main, '--stop'], { env, stdio: 'ignore' });
+    execFileSync(runtime.file, [main, '--stop'], { env, stdio: 'ignore' });
   } catch {
     // the host may already be gone
   }
