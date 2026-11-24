@@ -189,6 +189,15 @@ try {
   const bridge = await page.evaluate(() => ({ show: typeof window.agenthouseDesktop?.show, more: Object.keys(window.agenthouseDesktop ?? {}).length, node: typeof window.process + typeof window.require }));
   check(bridge.show === 'function' && bridge.more === 1 && bridge.node === 'undefinedundefined', 'the page is given one thing by the app, and nothing of Node', JSON.stringify(bridge));
 
+  // What the page says of the app it runs in: which Node runs its servers, and no command to run in a terminal.
+  await page.getByRole('button', { name: '환경 점검' }).click();
+  const node = page.getByText(/^Node \d+\.\d+\.\d+ · Electron \d+\.\d+\.\d+$/);
+  await node.waitFor({ timeout: 20_000 });
+  check(true, "the environment check names the app's own Node", await node.textContent());
+  await page.keyboard.press('Escape');
+  const refused = await (await fetch(`http://127.0.0.1:${first.port}/api/auth`)).json();
+  check(refused.code === 'AUTH_REQUIRED' && !('command' in refused), 'a page that is not logged in is not told to run a command: the app logs its window in');
+
   const created = await api('POST', '/api/sessions', { vendor: 'fake', title: 'desktop-check', cwd: work, theme: 'dark' });
   if (!check(created.status === 201, 'a session starts', `HTTP ${created.status}`)) throw new Error('no session');
   const id = created.json.id;

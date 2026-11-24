@@ -136,6 +136,11 @@ describe('host protocol', () => {
         [['ENV_HOST_OUTDATED', 'pnpm dev:stop']],
       );
       assert.deepEqual(await hostMessages({ build: hostBuildId(), stateDir, stopCommand: 'pnpm stop' }), []);
+      // In the desktop app there is no command for it: the tray ends everything, and the sentence says so.
+      const inApp = await hostMessages({ build: 'built-before', stateDir, stopCommand: null });
+      assert.deepEqual(inApp.map((m) => [m.id, 'command' in m]), [['ENV_HOST_OUTDATED', false]]);
+      assert.match(inApp[0]?.text ?? '', /트레이/);
+      assert.match((await hostMessages({ build: 'built-before', stateDir, stopCommand: null }, 'en'))[0]?.text ?? '', /tray/);
     } finally {
       await rm(stateDir, { recursive: true, force: true });
     }

@@ -117,7 +117,10 @@ export function TopBar({ screen, onScreen, env, envLoading, refreshEnv, mode, on
         ))}
         {env && (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-            <Typography sx={{ fontSize: 12, color: v.on2 }}>Node {env.node.version}</Typography>
+            <Typography sx={{ fontSize: 12, color: v.on2 }}>
+              Node {env.node.version}
+              {env.node.electron ? ` · Electron ${env.node.electron}` : ''}
+            </Typography>
             <CliRows env={env} onChange={setChoosing} />
           </Box>
         )}

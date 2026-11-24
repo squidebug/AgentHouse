@@ -351,7 +351,8 @@ export interface EnvMessage {
 }
 
 export interface EnvReport {
-  node: { version: string; major: number; supported: boolean; eol: boolean };
+  /** The Node that runs the servers. `electron`: it is the one inside Electron of that version, as in the desktop app. */
+  node: { version: string; major: number; supported: boolean; eol: boolean; electron?: string };
   platform: string;
   windowsBuild: number | null;
   defaultCwd: string;

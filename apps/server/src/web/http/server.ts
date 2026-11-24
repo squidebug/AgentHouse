@@ -38,10 +38,10 @@ export interface ServerOptions {
    * the folders of its stand-ins, or none (''), so that it never runs the CLIs installed on the machine.
    */
   cliPath?: string;
-  /** How the user ends the session host, for the environment check (default `pnpm stop`). */
-  stopCommand?: string;
-  /** How the user gets a new login address, for a page that is not logged in (default `pnpm start`). */
-  startCommand?: string;
+  /** How the user ends the session host, for the environment check (default `pnpm stop`); null in the desktop app, whose tray does it. */
+  stopCommand?: string | null;
+  /** How the user gets a new login address, for a page that is not logged in (default `pnpm start`); null in the desktop app, which logs its window in itself. */
+  startCommand?: string | null;
   /**
    * What logins are made with. By default a secret of this web server's own, so a login ends with
    * the server that gave it: a page left open sends its token to whatever has the port afterwards,
@@ -107,7 +107,9 @@ async function listenOn(server: http.Server, ports: number[]): Promise<number> {
 export async function createAgentHouseServer(options: ServerOptions): Promise<AgentHouseServer> {
   // A login lasts as long as this web server does (ServerOptions.loginSecret).
   const access = new AccessControl(options.loginSecret ?? randomBytes(32).toString('base64url'), options.devOrigins ?? []);
-  const startCommand = options.startCommand ?? 'pnpm start';
+  // What a refusal for want of a login adds: the command that gives a login address, where there is one.
+  const startCommand = options.startCommand === undefined ? 'pnpm start' : options.startCommand;
+  const toLogIn = startCommand ? { command: startCommand } : {};
   // Called once the server listens, when the port is known.
   const loginAddress = (code: string) => `http://127.0.0.1:${port}/?code=${code}`;
   const defaultCwd = options.defaultCwd ?? process.cwd();
@@ -119,7 +121,7 @@ export async function createAgentHouseServer(options: ServerOptions): Promise<Ag
         return host.build;
       },
       stateDir: host.stateDir,
-      stopCommand: options.stopCommand ?? 'pnpm stop',
+      stopCommand: options.stopCommand === undefined ? 'pnpm stop' : options.stopCommand,
     },
     host.stateDir,
     options.cliPath,
@@ -165,7 +167,7 @@ export async function createAgentHouseServer(options: ServerOptions): Promise<Ag
         const { code } = await readBody(req, LoginBody, 4096);
         const token = access.redeem(code);
         if (!token) {
-          send(res, 401, { error: words('로그인 링크가 만료되었습니다.', 'The login link has expired.')[lang], code: LOGIN_EXPIRED, command: startCommand } satisfies ApiError);
+          send(res, 401, { error: words('로그인 링크가 만료되었습니다.', 'The login link has expired.')[lang], code: LOGIN_EXPIRED, ...toLogIn } satisfies ApiError);
           return;
         }
         send(res, 200, { token } satisfies LoginResult);
@@ -173,7 +175,7 @@ export async function createAgentHouseServer(options: ServerOptions): Promise<Ag
       }
       if (url.pathname.startsWith('/api/')) {
         if (!access.authenticated(req)) {
-          send(res, 401, { error: words('로그인이 필요합니다.', 'Login needed.')[lang], code: AUTH_REQUIRED, command: startCommand } satisfies ApiError);
+          send(res, 401, { error: words('로그인이 필요합니다.', 'Login needed.')[lang], code: AUTH_REQUIRED, ...toLogIn } satisfies ApiError);
           return;
         }
         // Whatever changes anything comes from the page itself, not from another site open in the same browser.

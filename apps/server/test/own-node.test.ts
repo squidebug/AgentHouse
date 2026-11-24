@@ -90,6 +90,19 @@ test("in the desktop app an npm shim's script resolves to a node of the user's, 
   }
 });
 
+test('the environment check says which Node runs the servers', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'agenthouse-which-node-'));
+  try {
+    // An empty folder to look in: no CLI is found, so none is run.
+    const inApp = (await new EnvService(dir, undefined, undefined, dir, app).report(true)).node;
+    assert.deepEqual([inApp.version, inApp.electron, inApp.major, inApp.eol], ['24.22.3', '45.4.1', 24, false], "the desktop app's own");
+    const own = (await new EnvService(dir, undefined, undefined, dir, plain).report(true)).node;
+    assert.deepEqual([own.version, 'electron' in own], [process.versions.node, false], "a node of the user's");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the environment check says so when a CLI is a script and no node is there to run it', windowsOnly, async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'agenthouse-nodeless-'));
   try {

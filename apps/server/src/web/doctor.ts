@@ -163,28 +163,31 @@ export interface HostFacts {
   /** The code the host started with. */
   build: string;
   stateDir: string;
-  /** How the user ends the host: `pnpm stop`, or `pnpm dev:stop` in development. */
-  stopCommand: string;
+  /** How the user ends the host: `pnpm stop`, or `pnpm dev:stop` in development; null in the desktop app, whose tray ends everything. */
+  stopCommand: string | null;
 }
 
 /** Checks that must be current on every report and are quick: the session host. */
 export async function hostMessages(host: HostFacts, lang: Lang = 'ko'): Promise<EnvMessage[]> {
   const messages: EnvMessage[] = [];
   const say = (ko: string, en: string) => (lang === 'en' ? en : ko);
+  // How to end it: a command to copy, or in the desktop app a word on where that is done.
+  const how = host.stopCommand ? { command: host.stopCommand } : {};
+  const inApp = host.stopCommand ? '' : say(' 트레이 메뉴에서 모두 끝낸 뒤 다시 여세요.', ' End everything from the tray menu, then open AgentHouse again.');
   if (host.build !== hostBuildId()) {
     messages.push({
       id: 'ENV_HOST_OUTDATED',
       level: 'warn',
-      text: say('세션 호스트가 이전 코드로 실행 중입니다. 다시 시작하면 새 코드가 적용되고 실행 중인 세션은 끝납니다.', 'The session host runs older code. Restarting it applies the new code and ends the running sessions.'),
-      command: host.stopCommand,
+      text: say('세션 호스트가 이전 코드로 실행 중입니다. 다시 시작하면 새 코드가 적용되고 실행 중인 세션은 끝납니다.', 'The session host runs older code. Restarting it applies the new code and ends the running sessions.') + inApp,
+      ...how,
     });
   }
   if (await olderHosts(host.stateDir)) {
     messages.push({
       id: 'ENV_HOST_OLDER_VERSION',
       level: 'warn',
-      text: say('이전 버전의 세션 호스트가 실행 중입니다. 그 세션은 여기에 보이지 않습니다.', 'A session host of an older version is running. Its sessions do not show here.'),
-      command: host.stopCommand,
+      text: say('이전 버전의 세션 호스트가 실행 중입니다. 그 세션은 여기에 보이지 않습니다.', 'A session host of an older version is running. Its sessions do not show here.') + inApp,
+      ...how,
     });
   }
   return messages;
@@ -258,12 +261,14 @@ export class EnvService {
   }
 
   private async build(): Promise<Found> {
-    const major = Number(process.versions.node.split('.')[0]);
+    const { node: version, electron } = this.runtime.versions;
+    const major = Number(version.split('.')[0]);
     const chosen = this.stateDir ? readAppSettings(this.stateDir).cli : {};
     const where = this.where();
     const [claude, codex] = await Promise.all([probeCli('claude', chosen.claude ?? null, where), probeCli('codex', chosen.codex ?? null, where)]);
     const facts: Facts = {
-      node: { version: process.versions.node, major, supported: major >= 18, eol: EOL_MAJORS.has(major) },
+      // The Node that runs the servers: a node of the user's, or the desktop app's own, which is Electron's.
+      node: { version, major, supported: major >= 18, eol: EOL_MAJORS.has(major), ...(electron ? { electron } : {}) },
       platform: process.platform,
       windowsBuild: windowsBuild(),
       defaultCwd: this.defaultCwd,

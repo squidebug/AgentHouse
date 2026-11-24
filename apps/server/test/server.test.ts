@@ -36,6 +36,17 @@ describe('access control', () => {
     assert.deepEqual(res.json, { error: '로그인이 필요합니다.', code: 'AUTH_REQUIRED', command: 'pnpm start' });
   });
 
+  test('in the desktop app no command gives a login address: the app logs its window in, and a refusal names none', async () => {
+    const inApp = await startServer({ startCommand: null });
+    try {
+      assert.deepEqual((await request(inApp.port, 'GET', '/api/sessions')).json, { error: '로그인이 필요합니다.', code: 'AUTH_REQUIRED' });
+      const spent = await request(inApp.port, 'POST', '/api/login', { headers: { origin: `http://127.0.0.1:${inApp.port}` }, body: { code: 'x'.repeat(32) } });
+      assert.deepEqual([spent.status, spent.json], [401, { error: '로그인 링크가 만료되었습니다.', code: 'LOGIN_EXPIRED' }]);
+    } finally {
+      await inApp.close();
+    }
+  });
+
   test('a wrong or forged token is refused, and no cookie counts, not even with the key in it', async () => {
     const [nonce] = authorization.slice('Bearer '.length).split('.');
     const refused: Array<Record<string, string>> = [{ authorization: 'Bearer wrong' }, { authorization: `Bearer ${nonce}.forged` }, { cookie: `ah_token=${app.key}` }];

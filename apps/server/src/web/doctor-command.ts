@@ -169,7 +169,8 @@ export async function runChecks(options: DoctorOptions): Promise<Check[]> {
   const checks: Check[] = [];
 
   const node = report.node;
-  checks.push(node.eol ? { level: 'warn', label: 'Node.js', detail: `${node.version} · 보안 지원이 끝난 버전` } : { level: 'ok', label: 'Node.js', detail: node.version });
+  const which = node.electron ? `${node.version} · Electron ${node.electron}` : node.version;
+  checks.push(node.eol ? { level: 'warn', label: 'Node.js', detail: `${which} · 보안 지원이 끝난 버전` } : { level: 'ok', label: 'Node.js', detail: which });
   checks.push(nodePtyCheck(options.installCommand));
   checks.push(...windowsCheck(report.windowsBuild));
 

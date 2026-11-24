@@ -130,8 +130,10 @@ async function main(): Promise<void> {
     devOrigins: args.devOrigins,
     // The dev server starts again at every change: its page stays logged in by the host's secret.
     ...(dev ? { loginSecret: host.webToken } : {}),
-    stopCommand: dev ? 'pnpm dev:stop' : 'pnpm stop',
-    startCommand: dev ? 'pnpm dev' : 'pnpm start',
+    // What the page tells the user to run. The desktop app has no command for either: its tray ends
+    // everything, and it logs its window in itself.
+    stopCommand: args.desktop ? null : dev ? 'pnpm dev:stop' : 'pnpm stop',
+    startCommand: args.desktop ? null : dev ? 'pnpm dev' : 'pnpm start',
     defaultCwd: args.cwd ?? process.cwd(),
     ...(existsSync(path.join(webDist, 'index.html')) && !dev ? { webDist } : {}),
     // With the test double allowed it also stands in for Claude Code's list of sessions: a check
