@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { SessionInfo, StatusValue } from '@agenthouse/protocol';
 import { statusText } from '../components/Details';
+import { comeForward } from '../desktop';
 import { t } from '../strings';
 import { finished, statusesOf } from './notify';
 import { onSessions } from './stores';
@@ -29,7 +30,7 @@ export function useAnnouncements(notifyDone: boolean, onOpen: (sessionId: string
       const note = new Notification(session.title, { body, tag: session.id });
       notes.current.set(session.id, note);
       note.onclick = () => {
-        window.focus();
+        comeForward();
         onOpen(session.id);
         note.close();
       };

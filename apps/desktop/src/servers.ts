@@ -27,15 +27,49 @@ const START_MS = 30_000;
 const END_MS = 5000;
 const LOOK_MS = 3000;
 
-/** Whether the server on that port still takes its key. */
-function answers(port: number, key: string): Promise<boolean> {
+/** What the server answers to a local tool that presents its key: the status, and the body if it is JSON. */
+function ask(port: number, key: string, route: string): Promise<{ status: number; json: unknown }> {
   return new Promise((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port, path: '/api/auth', headers: { authorization: `Bearer ${key}` }, timeout: 2000 }, (res) => {
-      res.resume();
-      resolve(res.statusCode === 200);
+    const req = http.get({ host: '127.0.0.1', port, path: route, headers: { authorization: `Bearer ${key}` }, timeout: 2000 }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('end', () => {
+        let json: unknown = null;
+        try {
+          json = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        } catch {
+          // not JSON
+        }
+        resolve({ status: res.statusCode ?? 0, json });
+      });
     });
     req.on('timeout', () => req.destroy());
-    req.on('error', () => resolve(false));
+    req.on('error', () => resolve({ status: 0, json: null }));
+  });
+}
+
+/** Whether the server on that port still takes its key. */
+const answers = async (port: number, key: string): Promise<boolean> => (await ask(port, key, '/api/auth')).status === 200;
+
+/** How many sessions of AgentHouse's own run now (those started elsewhere are only watched); 0 when the server does not say. */
+export async function running(served: Pick<Announced, 'port' | 'key'>): Promise<number> {
+  const { json } = await ask(served.port, served.key, '/api/sessions');
+  return Array.isArray(json) ? json.filter((session: { state?: unknown; external?: unknown } | null) => session?.state === 'running' && session.external !== true).length : 0;
+}
+
+/** Ends every session and the session host of the state folder, as `pnpm stop` does; settles when that is done. */
+export function stopAll(main: string): Promise<void> {
+  const own = ownNode();
+  return new Promise((resolve) => {
+    const child = spawn(own.file, [main, '--stop'], { env: { ...process.env, ...own.env }, stdio: 'ignore', windowsHide: true });
+    // Each session is asked to end as a user would end it, which takes a few seconds; not for ever.
+    const timer = setTimeout(() => child.kill(), 60_000);
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    child.once('error', done);
+    child.once('exit', done);
   });
 }
 

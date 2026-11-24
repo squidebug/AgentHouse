@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { announced, externalUrl, placement, sameOrigin, scriptRun } from '../src/rules';
+import { badge, BADGE_SIZE, badgeText } from '../src/badge';
+import { announced, externalUrl, placement, sameOrigin, scriptRun, trayItems, waiting } from '../src/rules';
+import { wordsFor } from '../src/words';
 
 test('what the web server prints first is taken only as an address of this machine with a login code', () => {
   const line = JSON.stringify({ url: 'http://127.0.0.1:7357/?code=abcDEF_123-456789', port: 7357, key: 'k'.repeat(32) });
@@ -48,6 +50,44 @@ test('the window comes up where it was left, if a screen still shows that place'
   assert.deepEqual(placement({ x: 10, y: 10, width: 200, height: 100 }, screens), { x: 10, y: 10, width: 640, height: 480 });
   for (const bad of [null, 'x', { width: 'wide', height: 900 }, { width: Number.NaN, height: 900 }, { x: 1, y: 1 }]) assert.deepEqual(placement(bad, screens), { width: 1360, height: 900 }, JSON.stringify(bad));
   assert.deepEqual(placement({ x: '10', y: 10, width: 1000, height: 700 }, screens), { width: 1000, height: 700 }, 'a place that is no place is left out');
+});
+
+test("how many sessions wait is read off the page's title", () => {
+  assert.equal(waiting('AgentHouse'), 0);
+  assert.equal(waiting('(1) AgentHouse'), 1);
+  assert.equal(waiting('(12) AgentHouse'), 12);
+  // Only the number the page puts first; a title that merely has brackets says nothing.
+  for (const other of ['AgentHouse (2)', '() AgentHouse', '(x) AgentHouse', '(3)AgentHouse', '']) assert.equal(waiting(other), 0, other);
+});
+
+test('the mark for waiting sessions is a disc with their number, two digits at most', () => {
+  assert.deepEqual([1, 9, 10, 250].map(badgeText), ['1', '9', '9+', '9+']);
+  const one = badge(1);
+  assert.equal(one.length, BADGE_SIZE * BADGE_SIZE * 4);
+  const pixel = (pixels: Buffer, x: number, y: number) => [...pixels.subarray((y * BADGE_SIZE + x) * 4, (y * BADGE_SIZE + x) * 4 + 4)];
+  assert.deepEqual(pixel(one, 0, 0), [0, 0, 0, 0], 'nothing in a corner: a disc');
+  assert.equal(pixel(one, BADGE_SIZE / 2, 2)[3], 255, 'solid inside it');
+  assert.notDeepEqual(pixel(one, 16, 16), pixel(one, 4, 16), 'the digit is written on it');
+  assert.ok(!badge(1).equals(badge(2)) && !badge(9).equals(badge(10)), 'each number its own picture');
+  assert.ok(badge(10).equals(badge(99)), 'beyond nine, the same');
+});
+
+test('what the tray offers: to open the window, to end everything, to quit', () => {
+  const said = wordsFor('ko');
+  const done: string[] = [];
+  const items = trayItems(said, { open: () => done.push('open'), endAll: () => done.push('endAll'), quit: () => done.push('quit') });
+  assert.deepEqual(items.map((item) => ('label' in item ? item.label : '—')), ['열기', '—', '모두 끝내기', '종료']);
+  for (const item of items) if ('click' in item) item.click();
+  assert.deepEqual(done, ['open', 'endAll', 'quit']);
+  assert.deepEqual(trayItems(wordsFor('en-US'), { open() {}, endAll() {}, quit() {} }).map((item) => ('label' in item ? item.label : '—')), ['Open', '—', 'End everything', 'Quit']);
+});
+
+test('what the app says is Korean for a Korean system and English for any other', () => {
+  assert.equal(wordsFor('ko').quitLeaves(2), '세션 2개는 계속 실행됩니다. 다시 열면 그대로 있습니다.');
+  assert.equal(wordsFor('ko-KR').waiting(3), '3개 대기');
+  assert.equal(wordsFor('en-US').quitLeaves(1), '1 session keeps running. It is there when AgentHouse is opened again.');
+  assert.equal(wordsFor('ja').quitLeaves(2), '2 sessions keep running. They are there when AgentHouse is opened again.');
+  assert.equal(wordsFor('en').endAllAsk(3), 'This ends 3 running sessions and quits AgentHouse.');
 });
 
 test('a start of the exe that names a script is not a user opening the app', () => {

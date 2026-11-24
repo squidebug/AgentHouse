@@ -2,7 +2,7 @@
 // that page, a link out of it goes to the system's browser, and the page may ask
 // the system for two things only. Where it was is kept for the next time.
 import { BrowserWindow, nativeTheme, screen, shell } from 'electron';
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readKept, writeKept } from './kept';
 import { externalUrl, LEAST, placement, sameOrigin } from './rules';
 
 // What the page may ask the system for: to announce who waits, and to copy what is selected in a terminal.
@@ -11,42 +11,28 @@ const PERMITTED = new Set<string>(['notifications', 'clipboard-sanitized-write']
 const BACKGROUND = { light: '#f3f3fa', dark: '#111318' };
 const KEEP_AFTER_MS = 500;
 
-function read(file: string): unknown {
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch {
-    return undefined;
-  }
-}
-
-/** Whole or not at all, like the files of the state folder it lies in. A place that could not be kept is not worth a word. */
-function write(file: string, value: unknown): void {
-  try {
-    writeFileSync(`${file}.tmp`, JSON.stringify(value), { mode: 0o600 });
-    renameSync(`${file}.tmp`, file);
-  } catch {
-    // the window comes up at its usual size next time
-  }
-}
-
 export interface WindowOptions {
   /** Where the window's place is kept. */
   placeFile: string;
+  icon: string;
+  /** The script that gives the page its one way to ask something of the app (preload.ts). */
+  preload: string;
   /** The origin of the server the window shows now; null while there is none. */
   origin(): string | null;
 }
 
-export function openWindow({ placeFile, origin }: WindowOptions): BrowserWindow {
-  const { maximized, ...at } = placement(read(placeFile), screen.getAllDisplays().map((display) => display.workArea));
+export function openWindow({ placeFile, icon, preload, origin }: WindowOptions): BrowserWindow {
+  const { maximized, ...at } = placement(readKept(placeFile), screen.getAllDisplays().map((display) => display.workArea));
   const win = new BrowserWindow({
     ...at,
     minWidth: LEAST.width,
     minHeight: LEAST.height,
     show: false,
     title: 'AgentHouse',
+    icon,
     backgroundColor: nativeTheme.shouldUseDarkColors ? BACKGROUND.dark : BACKGROUND.light,
     // The page is a web page: it gets no Node, and runs in the sandbox every page of a browser runs in.
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false },
+    webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false },
   });
   // On a scaled screen Windows rounds the size a window is made with (1180 wide came up as 1182, at
   // 150%) and not one it is given afterwards: given again, it is where and as large as it was left.
@@ -77,7 +63,7 @@ export function openWindow({ placeFile, origin }: WindowOptions): BrowserWindow 
 
   // Its size and place as it is when not filling the screen, kept once it has come to rest.
   let settling: NodeJS.Timeout | undefined;
-  const keep = () => write(placeFile, { ...win.getNormalBounds(), maximized: win.isMaximized() });
+  const keep = () => writeKept(placeFile, { ...win.getNormalBounds(), maximized: win.isMaximized() });
   const keepSoon = () => {
     clearTimeout(settling);
     settling = setTimeout(keep, KEEP_AFTER_MS);

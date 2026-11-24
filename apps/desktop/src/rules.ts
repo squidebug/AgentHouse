@@ -1,7 +1,8 @@
 // What the desktop app decides without Electron at hand, so that it is tested
 // on a node: what its server said, where its window may go and what it hands to
-// the system to open, where the window comes up, and which starts of the exe are
-// not a user opening the app.
+// the system to open, where the window comes up, how many sessions wait, what
+// the tray offers, and which starts of the exe are not a user opening the app.
+import type { Words } from './words';
 
 /** What the web server prints first when started with `--json`: where it is, and an address that logs a page in. */
 export interface Announced {
@@ -101,6 +102,26 @@ export function placement(saved: unknown, screens: readonly Bounds[]): Placement
     return shown >= GRIP.width && y >= screen.y - 8 && y + GRIP.height <= screen.y + screen.height;
   });
   return within ? { x: Math.round(x), y: Math.round(y), ...size } : size;
+}
+
+/** How many sessions wait for the user, as the page says it at the head of its title: `(2) AgentHouse`. */
+export function waiting(title: string): number {
+  const said = /^\((\d{1,4})\) /.exec(title);
+  return said ? Number(said[1]) : 0;
+}
+
+/** What the tray's menu does, each by the one who can do it. */
+export interface TrayActions {
+  open(): void;
+  /** Ends the sessions and the session host too, then the app. */
+  endAll(): void;
+  /** Ends the app; the sessions go on. */
+  quit(): void;
+}
+
+/** The tray's menu, as Electron takes it. */
+export function trayItems(said: Pick<Words, 'open' | 'endAll' | 'quit'>, actions: TrayActions): Array<{ label: string; click(): void } | { type: 'separator' }> {
+  return [{ label: said.open, click: actions.open }, { type: 'separator' }, { label: said.endAll, click: actions.endAll }, { label: said.quit, click: actions.quit }];
 }
 
 /**
