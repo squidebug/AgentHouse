@@ -1,11 +1,23 @@
 {
   "name": "@agenthouse/desktop",
+  "productName": "AgentHouse",
   "version": "0.0.0",
   "private": true,
-  "description": "AgentHouse on Electron: the Node inside it, which the checks can run the servers on",
+  "description": "AgentHouse desktop app: the web app in a window of its own, with its servers on the Node inside Electron",
   "license": "MIT",
   "type": "module",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --platform=node --format=cjs --target=node22 --external:electron --outfile=dist/main.cjs",
+    "start": "electron .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node ../../scripts/run-tests.mjs test"
+  },
   "devDependencies": {
-    "electron": "45.4.1"
+    "@types/node": "26.6.6",
+    "electron": "45.4.1",
+    "esbuild": "0.28.2",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
   }
 }

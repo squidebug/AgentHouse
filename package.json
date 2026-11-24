@@ -11,15 +11,17 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:stop": "node scripts/dev.mjs stop",
-    "build": "pnpm --filter @agenthouse/web build && pnpm --filter @agenthouse/server build",
+    "build": "pnpm --filter @agenthouse/web build && pnpm --filter @agenthouse/server build && pnpm --filter @agenthouse/desktop build",
     "start": "node apps/server/dist/main.js --open",
+    "desktop": "pnpm --filter @agenthouse/desktop start",
     "stop": "pnpm --filter @agenthouse/server exec tsx src/main.ts --stop",
     "doctor": "pnpm --filter @agenthouse/server exec tsx src/main.ts doctor",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
     "licenses:check": "node scripts/check-licenses.mjs",
     "canary:claude": "node scripts/canary-claude.mjs",
-    "ui:check": "node scripts/ui-check.mjs"
+    "ui:check": "node scripts/ui-check.mjs",
+    "desktop:check": "node scripts/desktop-check.mjs"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

@@ -28,10 +28,12 @@ interface Args {
   stop: boolean;
   /** `doctor`: check the environment and exit. */
   doctor: boolean;
+  /** Started by the desktop app, which holds this server's stdin for as long as it runs: the server ends when that closes. */
+  desktop: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { port: null, open: false, json: false, devOrigins: [], allowFake: false, cwd: null, stop: false, doctor: false };
+  const args: Args = { port: null, open: false, json: false, devOrigins: [], allowFake: false, cwd: null, stop: false, doctor: false, desktop: false };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     if (flag === '--port') args.port = Number(argv[++i]);
@@ -41,6 +43,7 @@ function parseArgs(argv: string[]): Args {
     else if (flag === '--allow-fake') args.allowFake = true;
     else if (flag === '--cwd') args.cwd = String(argv[++i]);
     else if (flag === '--stop') args.stop = true;
+    else if (flag === '--desktop') args.desktop = true;
     else if (flag === 'doctor') args.doctor = true;
   }
   return args;
@@ -99,7 +102,8 @@ async function main(): Promise<void> {
   // One web server per state folder: a second start opens the first one. The dev runner restarts its own server.
   const already = dev ? null : await runningWebServer(stateDir);
   if (already) {
-    if (args.json) process.stdout.write(`${JSON.stringify({ url: already.loginUrl, port: already.port, key: already.key })}\n`);
+    // `already`: whoever reads this did not start the server it names, and this process ends here.
+    if (args.json) process.stdout.write(`${JSON.stringify({ url: already.loginUrl, port: already.port, key: already.key, already: true })}\n`);
     else process.stdout.write(`AgentHouse  ${already.loginUrl}\n이미 실행 중입니다.\n`);
     if (args.open) openBrowser(already.loginUrl);
     return;
@@ -161,6 +165,13 @@ async function main(): Promise<void> {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  if (args.desktop) {
+    // The app's end of the pipe closes when it quits, and when it dies: no signal reaches a
+    // process on Windows, and a server left behind would keep the port and the record.
+    const gone = () => void shutdown('SIGTERM');
+    process.stdin.on('end', gone).on('close', gone).on('error', gone);
+    process.stdin.resume();
+  }
 }
 
 main().catch((error) => {
