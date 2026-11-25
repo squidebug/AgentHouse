@@ -178,6 +178,12 @@ else {
   // Windows names the sender of a notification by this, to the letter where no shortcut says otherwise.
   app.setAppUserModelId('AgentHouse');
   // One app per state folder: a second start brings the first one's window to the front.
-  if (app.requestSingleInstanceLock()) void run();
-  else app.quit();
+  if (!app.requestSingleInstanceLock()) app.quit();
+  else {
+    run().catch((error: unknown) => {
+      // Nothing of the app can be counted on here: said in English, and the app ends.
+      dialog.showErrorBox('AgentHouse', String((error as Error)?.stack ?? error));
+      app.exit(1);
+    });
+  }
 }
