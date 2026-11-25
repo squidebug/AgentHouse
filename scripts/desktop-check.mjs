@@ -404,6 +404,20 @@ try {
   // End everything, from the tray: the sessions and their host too, as `pnpm stop` does.
   await open();
   const host = hostPid();
+  // A page whose process dies (a crash, no memory left) is blank, in a window with no key or menu to
+  // read it again: the window reads it again by itself. Looked at from the app: the page as this check holds it is gone.
+  const shown = () =>
+    app
+      .evaluate(({ BrowserWindow }) => {
+        const { webContents } = BrowserWindow.getAllWindows()[0];
+        return webContents.isCrashed() ? 'gone' : webContents.executeJavaScript("[...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].some((heading) => heading.textContent.trim() === 'AgentHouse') ? 'workspace' : 'other'");
+      })
+      .catch(() => 'not told');
+  const before = await shown();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer());
+  const gone = await until(async () => (await shown()) !== 'workspace', 5000);
+  const again = await until(async () => (await shown()) === 'workspace', 20_000);
+  check(before === 'workspace' && Boolean(gone) && Boolean(again), 'a page whose process died is read again by the window, and is the workspace again', `before ${before}, then ${gone ? 'gone' : 'never gone'}, then ${await shown()}`);
   await tray('모두 끝내기');
   // Ending the sessions takes a while, and the app is there for as long: its icon is not.
   const taken = await until(() => app.evaluate(() => globalThis.agenthouseCheck.tray.isDestroyed()).catch(() => false), 3000);

@@ -1,6 +1,7 @@
 // The window: the page of the web server and nothing else. It cannot leave
 // that page, a link out of it goes to the system's browser, and the page may ask
-// the system for two things only. Where it was is kept for the next time.
+// the system for two things only. A page that died is read again. Where the
+// window was is kept for the next time.
 import { BrowserWindow, nativeTheme, screen, shell } from 'electron';
 import { readKept, writeKept } from './kept';
 import { externalUrl, LEAST, placement, sameOrigin } from './rules';
@@ -10,6 +11,7 @@ const PERMITTED = new Set<string>(['notifications', 'clipboard-sanitized-write']
 // The page's own first colors (its index.html), so the window is not white before the page is there.
 const BACKGROUND = { light: '#f3f3fa', dark: '#111318' };
 const KEEP_AFTER_MS = 500;
+const READ_AGAIN_AFTER_MS = 10_000;
 
 export interface WindowOptions {
   /** Where the window's place is kept. */
@@ -58,6 +60,15 @@ export function openWindow({ placeFile, icon, preload, origin }: WindowOptions):
   };
   contents.on('will-navigate', stay);
   contents.on('will-redirect', stay);
+  // A page whose process is gone (it crashed, or memory ran out) is blank, and the window has no key
+  // or menu that reads it again: it is read again here. Not more often than now and then, so that a
+  // page that dies as it loads is not read for ever.
+  let readAgain = 0;
+  contents.on('render-process-gone', (_event, { reason }) => {
+    if (reason === 'clean-exit' || win.isDestroyed() || Date.now() - readAgain < READ_AGAIN_AFTER_MS) return;
+    readAgain = Date.now();
+    contents.reload();
+  });
   contents.session.setPermissionRequestHandler((_contents, permission, allow, details) => allow(PERMITTED.has(permission) && ours(details.requestingUrl)));
   contents.session.setPermissionCheckHandler((_contents, permission, requestingOrigin) => PERMITTED.has(permission) && ours(requestingOrigin));
 
