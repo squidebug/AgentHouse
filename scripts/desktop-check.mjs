@@ -203,7 +203,7 @@ function endAppOf(webServer) {
 try {
   const started = Date.now();
   await open();
-  check(true, 'the window opens on the workspace, logged in by itself', `${Date.now() - started} ms`);
+  check(await workspace().isVisible(), 'the window opens on the workspace, logged in by itself', `${Date.now() - started} ms`);
   check(!new URL(page.url()).searchParams.has('code'), 'the login code is spent and leaves the address');
   const first = record();
   check(Boolean(first) && alive(first.pid), 'the app runs a web server of its own', `port ${first?.port}`);
@@ -215,7 +215,8 @@ try {
   await page.getByRole('button', { name: '환경 점검' }).click();
   const node = page.getByText(/^Node \d+\.\d+\.\d+ · Electron \d+\.\d+\.\d+$/);
   await node.waitFor({ timeout: 20_000 });
-  check(true, "the environment check names the app's own Node", await node.textContent());
+  const named = (await node.textContent()) ?? '';
+  check(named.includes(`Electron ${await app.evaluate(() => process.versions.electron)}`), "the environment check names the app's own Node", named);
   await page.keyboard.press('Escape');
   const refused = await (await fetch(`http://127.0.0.1:${first.port}/api/auth`)).json();
   check(refused.code === 'AUTH_REQUIRED' && !('command' in refused), 'a page that is not logged in is not told to run a command: the app logs its window in');

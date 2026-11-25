@@ -1,8 +1,7 @@
 // What the desktop app decides without Electron at hand, so that it is tested
 // on a node: what its server said, where its window may go and what it hands to
 // the system to open, where the window comes up, how many sessions wait, what
-// the tray offers, which starts of the exe are not a user opening the app, and
-// what one that is asks of the app that runs already.
+// the tray offers, and which starts of the exe are not a user opening the app.
 import type { Words } from './words';
 
 /** What the web server prints first when started with `--json`: where it is, and an address that logs a page in. */
@@ -133,15 +132,4 @@ export function trayItems(said: Pick<Words, 'open' | 'endAll' | 'quit'>, actions
  */
 export function scriptRun(argv: readonly string[]): boolean {
   return argv.slice(1).some((arg) => /\.[cm]?js$/i.test(arg));
-}
-
-/**
- * What another start of the exe asks of the app that runs: its window, when a
- * user opened the app again. While the app is ending (`ending`), that start
- * found it still there and so opened nothing: the app is to open again once
- * it has ended. A start that names a script asks nothing.
- */
-export function secondStart(argv: readonly string[], ending: boolean): 'window' | 'again' | 'nothing' {
-  if (scriptRun(argv)) return 'nothing';
-  return ending ? 'again' : 'window';
 }

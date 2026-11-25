@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { badge, BADGE_SIZE } from './badge';
 import { readKept, writeKept } from './kept';
-import { sameOrigin, scriptRun, secondStart, trayItems, waiting } from './rules';
+import { sameOrigin, scriptRun, trayItems, waiting } from './rules';
 import { running, serve, ServeError, stopAll, type Served } from './servers';
 import { openWindow } from './window';
 import { wordsFor } from './words';
@@ -44,12 +44,12 @@ async function run(): Promise<void> {
     win.focus();
   };
   // Another start of the exe finds this app and ends: the window comes forward. One that comes while
-  // the app is ending would so have opened nothing: the app opens again once it has ended.
+  // the app is ending would so have opened nothing: the app opens again once it has ended. (A start
+  // that names a script is not among them: it ends before it looks for an app that runs, below.)
   let again = false;
-  app.on('second-instance', (_event, argv) => {
-    const asked = secondStart(argv, quitting);
-    if (asked === 'window') show();
-    else if (asked === 'again') again = true;
+  app.on('second-instance', () => {
+    if (quitting) again = true;
+    else show();
   });
   app.on('will-quit', () => {
     if (again) app.relaunch();
