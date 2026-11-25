@@ -102,32 +102,43 @@ async function run(): Promise<void> {
     const { response } = await (win?.isVisible() ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
     return response === 0;
   };
+  // One question at a time: the tray's menu can be picked from again while a question is up.
+  let asking = false;
+  const once = (ending: () => Promise<void>) => async () => {
+    if (asking || quitting) return;
+    asking = true;
+    await ending().finally(() => {
+      asking = false;
+    });
+  };
   /** Ends the app; the sessions go on in their host, and the user is told so when some run. */
-  const quit = async () => {
+  const quit = once(async () => {
     const count = served ? await running(served) : 0;
     if (count > 0 && !(await confirmed(said.quitLeaves(count), said.quit))) return;
     app.quit();
-  };
+  });
   /** Ends the sessions and their host too, as `pnpm stop` does, then the app. */
-  const endAll = async () => {
+  const endAll = once(async () => {
     const count = served ? await running(served) : 0;
     if (count > 0 && !(await confirmed(said.endAllAsk(count), said.endAll))) return;
     quitting = true;
     const held = served;
     served = null;
+    // Ending the sessions takes a few seconds: the window and the tray go first, so that nothing is left to pick.
+    tray.destroy();
     win?.close();
     await held?.release();
     await stopAll(serverMain);
     app.quit();
-  };
+  });
 
   const tray = new Tray(icon);
   tray.setToolTip('AgentHouse');
   const menu = Menu.buildFromTemplate(trayItems(said, { open: show, endAll: () => void endAll(), quit: () => void quit() }));
   tray.setContextMenu(menu);
   tray.on('click', show);
-  // The tray's menu cannot be reached from outside the app; a check clicks its items through this.
-  if (checked) Object.assign(globalThis, { agenthouseCheck: { menu } });
+  // The tray cannot be reached from outside the app; a check clicks its menu's items and looks at it through this.
+  if (checked) Object.assign(globalThis, { agenthouseCheck: { menu, tray } });
 
   win = openWindow({ placeFile: path.join(userData, 'window.json'), icon, preload: path.join(__dirname, 'preload.cjs'), origin: () => served?.origin ?? null });
   const toldFile = path.join(userData, 'tray.json');
@@ -148,6 +159,7 @@ async function run(): Promise<void> {
   win.on('page-title-updated', (_event, title) => {
     const count = waiting(title);
     win?.setOverlayIcon(count ? nativeImage.createFromBitmap(badge(count), { width: BADGE_SIZE, height: BADGE_SIZE, scaleFactor: 2 }) : null, count ? said.waiting(count) : '');
+    if (tray.isDestroyed()) return;
     tray.setImage(count ? iconWaiting : icon);
     tray.setToolTip(count ? `AgentHouse · ${said.waiting(count)}` : 'AgentHouse');
   });

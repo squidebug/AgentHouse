@@ -145,6 +145,8 @@ async function open() {
     globalThis.yes = true;
     dialog.showMessageBox = async (...given) => {
       globalThis.asked.push(given.at(-1).message);
+      // A question stays up for as long as the check holds it.
+      await globalThis.held;
       return { response: globalThis.yes ? 0 : 1 };
     };
     shell.openExternal = async (url) => {
@@ -309,13 +311,28 @@ try {
   check(Boolean(await until(async () => (await windows())[0].visible, 5000)), 'the page can call its hidden window back');
 
   // Quit, from the tray: the sessions go on, and the user is told so and may still say no.
+  // The question stays up as it does before a user, and the tray's menu can be picked from meanwhile.
   await app.evaluate(() => {
     globalThis.yes = false;
+    globalThis.held = new Promise((resolve) => {
+      globalThis.answer = resolve;
+    });
   });
   await tray('종료');
+  await until(() => app.evaluate(() => globalThis.asked.length > 0), 5000);
+  await tray('종료');
+  await tray('모두 끝내기');
   await sleep(1500);
   const asked = await app.evaluate(() => globalThis.asked);
-  check(asked.length === 1 && asked[0].includes('1') && app.process().exitCode === null, 'quitting while a session runs says that it keeps running, and waits for a yes', JSON.stringify(asked));
+  check(asked.length > 0 && asked[0].includes('1') && app.process().exitCode === null, 'quitting while a session runs says that it keeps running, and waits for a yes', JSON.stringify(asked));
+  check(asked.length === 1, 'while that question is up, picking from the tray again asks nothing more', `${asked.length} asked`);
+  // No is the answer; only then is the next question one to say yes to.
+  await app.evaluate(() => {
+    globalThis.held = undefined;
+    globalThis.answer();
+  });
+  await sleep(500);
+  check(app.process().exitCode === null && (await sessionNow(id))?.state === 'running', 'a no leaves the app and the session as they were');
   await app.evaluate(() => {
     globalThis.yes = true;
   });
@@ -356,6 +373,9 @@ try {
   await open();
   const host = hostPid();
   await tray('모두 끝내기');
+  // Ending the sessions takes a while, and the app is there for as long: its icon is not.
+  const taken = await until(() => app.evaluate(() => globalThis.agenthouseCheck.tray.isDestroyed()).catch(() => false), 3000);
+  check(taken === true, "end everything: the tray's icon goes first, while the sessions are ending");
   check(await ended(), 'end everything: the app ends');
   check(Boolean(host) && Boolean(await until(() => !alive(host), 10_000)) && !record(), 'and the session host, its sessions and the web server with it');
 } catch (error) {
