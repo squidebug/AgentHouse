@@ -305,6 +305,18 @@ try {
   // The web server is lost (it died, or someone stopped it): the app brings one up again, and the page is back by itself.
   outage = true;
   process.kill(first.pid);
+  // Until the next one is up nothing tells the app how many sessions run: ending everything asks all the same.
+  await until(() => !alive(first.pid), 5000);
+  await app.evaluate(() => {
+    globalThis.yes = false;
+  });
+  await tray('모두 끝내기');
+  await until(() => app.evaluate(() => globalThis.asked.length > 0), 3000);
+  const unsure = await app.evaluate(() => globalThis.asked.splice(0));
+  check(unsure.length === 1 && !/\d/.test(unsure[0]) && app.process().exitCode === null, 'ending everything while no web server says how many sessions run asks first, without a number', JSON.stringify(unsure));
+  await app.evaluate(() => {
+    globalThis.yes = true;
+  });
   const second = await until(() => {
     const now = record();
     return now && now.pid !== first.pid && alive(now.pid) ? now : null;

@@ -88,6 +88,9 @@ test('what the app says is Korean for a Korean system and English for any other'
   assert.equal(wordsFor('en-US').quitLeaves(1), '1 session keeps running. It is there when AgentHouse is opened again.');
   assert.equal(wordsFor('ja').quitLeaves(2), '2 sessions keep running. They are there when AgentHouse is opened again.');
   assert.equal(wordsFor('en').endAllAsk(3), 'This ends 3 running sessions and quits AgentHouse.');
+  // How many run is not always known: the question is asked without a number then.
+  assert.equal(wordsFor('ko').endAllAsk(null), '실행 중인 세션이 있으면 모두 끝내고 AgentHouse를 종료합니다.');
+  assert.equal(wordsFor('en').endAllAsk(null), 'This ends every session that is running and quits AgentHouse.');
 });
 
 test('a start of the exe that names a script is not a user opening the app', () => {

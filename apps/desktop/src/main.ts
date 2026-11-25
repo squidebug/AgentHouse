@@ -121,14 +121,17 @@ async function run(): Promise<void> {
   };
   /** Ends the app; the sessions go on in their host, and the user is told so when some run. */
   const quit = once(async () => {
-    const count = served ? await running(served) : 0;
-    if (count > 0 && !(await confirmed(said.quitLeaves(count), said.quit))) return;
+    const count = served ? await running(served) : null;
+    if (count && !(await confirmed(said.quitLeaves(count), said.quit))) return;
     app.quit();
   });
-  /** Ends the sessions and their host too, as `pnpm stop` does, then the app. */
+  /**
+   * Ends the sessions and their host too, as `pnpm stop` does, then the app. Asked first unless it is
+   * known that none runs: with no web server to say (it is starting, or was lost) there may be some.
+   */
   const endAll = once(async () => {
-    const count = served ? await running(served) : 0;
-    if (count > 0 && !(await confirmed(said.endAllAsk(count), said.endAll))) return;
+    const count = served ? await running(served) : null;
+    if (count !== 0 && !(await confirmed(said.endAllAsk(count), said.endAll))) return;
     quitting = true;
     const held = served;
     served = null;

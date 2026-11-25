@@ -55,10 +55,10 @@ function ask(port: number, key: string, route: string): Promise<{ status: number
 /** Whether the server on that port still takes its key. */
 const answers = async (port: number, key: string): Promise<boolean> => (await ask(port, key, '/api/auth')).status === 200;
 
-/** How many sessions of AgentHouse's own run now (those started elsewhere are only watched); 0 when the server does not say. */
-export async function running(served: Pick<Announced, 'port' | 'key'>): Promise<number> {
+/** How many sessions of AgentHouse's own run now (those started elsewhere are only watched); null when the server does not say, which is not none. */
+export async function running(served: Pick<Announced, 'port' | 'key'>): Promise<number | null> {
   const { json } = await ask(served.port, served.key, '/api/sessions');
-  return Array.isArray(json) ? json.filter((session: { state?: unknown; external?: unknown } | null) => session?.state === 'running' && session.external !== true).length : 0;
+  return Array.isArray(json) ? json.filter((session: { state?: unknown; external?: unknown } | null) => session?.state === 'running' && session.external !== true).length : null;
 }
 
 /** Ends every session and the session host of the state folder, as `pnpm stop` does; settles when that is done. */
