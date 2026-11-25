@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
@@ -25,9 +25,12 @@ function firstLine(child: ChildProcess): Promise<Record<string, unknown>> {
 
 test('started by the desktop app, the web server ends when the app lets go of it, and a second start says it found one', async () => {
   const stateDir = await tempStateDir();
-  // A PATH with no CLI of the developer's on it: nothing here asks for one, and none could be found.
-  const system = process.platform === 'win32' ? [path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')] : [path.dirname(process.execPath), '/usr/bin', '/bin'];
-  const env = { ...process.env, AGENTHOUSE_HOME: stateDir, PATH: system.join(path.delimiter) };
+  // A PATH with nothing on it: the server asks the CLIs it finds for their version and login, and a
+  // test runs none of the machine's. (Node's own folder is where npm puts one.) The server itself
+  // starts what it starts by its path.
+  const nowhere = path.join(stateDir, 'no-cli');
+  await mkdir(nowhere, { recursive: true });
+  const env = { ...process.env, AGENTHOUSE_HOME: stateDir, PATH: nowhere };
   // The app holds the server's stdin for as long as it runs.
   const server = spawn(process.execPath, start, { cwd: serverDir, env, stdio: ['pipe', 'pipe', 'ignore'] });
   try {
