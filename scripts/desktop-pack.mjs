@@ -29,9 +29,20 @@ const desktop = path.join(root, 'apps/desktop');
 const server = path.join(root, 'apps/server');
 const desktopRequire = createRequire(path.join(desktop, 'package.json'));
 const serverRequire = createRequire(path.join(server, 'package.json'));
-const flag = process.argv.indexOf('--out');
-const out = flag === -1 ? path.join(desktop, 'out', `AgentHouse-win32-${process.arch}`) : path.resolve(process.argv[flag + 1]);
 const NAME = 'AgentHouse';
+const flag = process.argv.indexOf('--out');
+if (flag !== -1 && !process.argv[flag + 1]) {
+  console.error('--out needs a folder: the one the app is made in');
+  process.exit(2);
+}
+// The app's own folder, which is made anew: not a folder the app is put into.
+const out = flag === -1 ? path.join(desktop, 'out', `${NAME}-win32-${process.arch}`) : path.resolve(process.argv[flag + 1]);
+// So what is there goes, and only this is taken for the app's folder: none yet, an empty one, or an app packed before.
+const packedBefore = existsSync(path.join(out, `${NAME}.exe`)) && existsSync(path.join(out, 'resources', 'app', 'package.json'));
+if (existsSync(out) && !packedBefore && !(statSync(out).isDirectory() && readdirSync(out).length === 0)) {
+  console.error(`${out} holds something else, and making the app there would remove it.\n--out names the app's own folder: a new one, an empty one, or an app packed before.`);
+  process.exit(2);
+}
 const { version } = JSON.parse(readFileSync(path.join(desktop, 'package.json'), 'utf8'));
 
 // What the build made: without it there is nothing to pack.
