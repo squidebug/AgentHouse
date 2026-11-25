@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { badge, BADGE_SIZE, badgeText } from '../src/badge';
-import { announced, externalUrl, placement, sameOrigin, scriptRun, trayItems, waiting } from '../src/rules';
+import { announced, externalUrl, placement, sameOrigin, scriptRun, secondStart, trayItems, waiting } from '../src/rules';
 import { wordsFor } from '../src/words';
 
 test('what the web server prints first is taken only as an address of this machine with a login code', () => {
@@ -99,4 +99,13 @@ test('a start of the exe that names a script is not a user opening the app', () 
   // Started from the repository: Electron's own exe, then the app's folder.
   assert.equal(scriptRun(['C:\\repo\\node_modules\\electron\\dist\\electron.exe', 'C:\\repo\\apps\\desktop', '--allow-fake']), false);
   assert.equal(scriptRun(['C:\\repo\\node_modules\\electron\\dist\\electron.exe', '.']), false);
+});
+
+test('another start of the app brings its window forward, or the app back once it has ended', () => {
+  const opened = ['C:\\Program Files\\AgentHouse\\AgentHouse.exe'];
+  assert.equal(secondStart(opened, false), 'window');
+  // The app is on its way out: that start found it still there and opened nothing.
+  assert.equal(secondStart(opened, true), 'again');
+  const relay = ['C:\\Program Files\\AgentHouse\\AgentHouse.exe', 'C:\\Program Files\\AgentHouse\\resources\\app\\apps\\server\\dist\\relay.cjs', 'hook', 'C:\\Users\\me\\.agenthouse\\run\\8\\x\\relay.json'];
+  assert.deepEqual([secondStart(relay, false), secondStart(relay, true)], ['nothing', 'nothing'], 'a hook that fires while the app ends does not open it again');
 });

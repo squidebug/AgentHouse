@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { badge, BADGE_SIZE } from './badge';
 import { readKept, writeKept } from './kept';
-import { sameOrigin, scriptRun, trayItems, waiting } from './rules';
+import { sameOrigin, scriptRun, secondStart, trayItems, waiting } from './rules';
 import { running, serve, ServeError, stopAll, type Served } from './servers';
 import { openWindow } from './window';
 import { wordsFor } from './words';
@@ -43,8 +43,16 @@ async function run(): Promise<void> {
     win.show();
     win.focus();
   };
+  // Another start of the exe finds this app and ends: the window comes forward. One that comes while
+  // the app is ending would so have opened nothing: the app opens again once it has ended.
+  let again = false;
   app.on('second-instance', (_event, argv) => {
-    if (!scriptRun(argv)) show();
+    const asked = secondStart(argv, quitting);
+    if (asked === 'window') show();
+    else if (asked === 'again') again = true;
+  });
+  app.on('will-quit', () => {
+    if (again) app.relaunch();
   });
   // The web server ends with the app. The session host and its sessions live on, and the next start finds them.
   // The window goes first, so that its page asks nothing more of a server that is ending; the app

@@ -7,8 +7,9 @@
 // while the app stays in the tray, the page can call its window back, the
 // taskbar is told who waits, quitting leaves the sessions running and tells so,
 // opened again the session and the window's place are as they were, a web
-// server that runs already is shown and left running, and ending everything
-// ends the sessions and their host.
+// server that runs already is shown and left running, ending everything ends
+// the sessions and their host, and a start that comes while that is under way
+// has the app open again when it is done.
 // Uses throwaway state and Claude config folders, so it never touches real
 // sessions or ~/.claude. The window shows on the screen while it runs; what the
 // app would ask the user or hand to the system is answered and caught here.
@@ -179,6 +180,25 @@ const startAgain = (args) =>
       resolve(code);
     });
   });
+// The web server of an app that opened by itself, which this check did not start and so cannot ask to quit.
+let reopened = null;
+/** Ends that app as a process: the one that started the web server, and all it started. */
+function endAppOf(webServer) {
+  try {
+    if (process.platform === 'win32') {
+      const system = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
+      // Asked without a module to load, as the server asks Windows (it may have been started from another PowerShell).
+      const parent = execFileSync(path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', `([wmi]"Win32_Process.Handle='${webServer}'").ParentProcessId`], { encoding: 'utf8' }).trim();
+      if (/^\d+$/.test(parent) && Number(parent) !== process.pid) execFileSync(path.join(system, 'taskkill.exe'), ['/PID', parent, '/T', '/F'], { stdio: 'ignore' });
+    } else {
+      const parent = Number(execFileSync('/bin/ps', ['-o', 'ppid=', '-p', String(webServer)], { encoding: 'utf8' }).trim());
+      if (parent > 1 && parent !== process.pid) process.kill(parent, 'SIGKILL');
+    }
+  } catch {
+    // gone already
+  }
+  reopened = null;
+}
 
 try {
   const started = Date.now();
@@ -378,12 +398,29 @@ try {
   check(taken === true, "end everything: the tray's icon goes first, while the sessions are ending");
   check(await ended(), 'end everything: the app ends');
   check(Boolean(host) && Boolean(await until(() => !alive(host), 10_000)) && !record(), 'and the session host, its sessions and the web server with it');
+
+  // A start that comes while everything is ending finds the app still there, and ends having opened
+  // nothing: the app opens again by itself once all has ended. Two sessions make the ending long enough.
+  await open();
+  for (const title of ['ending-1', 'ending-2']) await api('POST', '/api/sessions', { vendor: 'fake', title, cwd: work, theme: 'dark' });
+  await until(async () => (await api('GET', '/api/sessions')).json?.filter((session) => session.state === 'running').length === 2, 10_000);
+  const old = record();
+  await tray('모두 끝내기');
+  const lost = await startAgain([desktop, '--allow-fake', '--lang=ko']);
+  await ended();
+  const back = await until(() => {
+    const now = record();
+    return now && now.pid !== old.pid && alive(now.pid) ? now : null;
+  }, 20_000);
+  if (back) reopened = back.pid;
+  check(lost === 0 && Boolean(back), 'a start that came while everything was ending is not lost: the app opens again once that is done', `that start ended with ${lost}; ${back ? `a web server on port ${back.port}` : 'no app came up'}`);
 } catch (error) {
   check(false, 'the check ran to the end', String(error?.message ?? error).split('\n')[0]);
   const line = error?.stack?.split('\n').find((frame) => frame.includes('desktop-check.mjs'));
   if (line) console.log(`INFO  ${line.trim()}`);
 } finally {
   await app?.close().catch(() => {});
+  if (reopened) endAppOf(reopened);
   try {
     execFileSync(process.execPath, [serverMain, '--stop'], { env, stdio: 'ignore' });
   } catch {
