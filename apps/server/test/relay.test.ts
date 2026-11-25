@@ -129,9 +129,9 @@ describe('hook relay', () => {
 
   test("the command line for the desktop app's Node reads right in each shell Claude runs it with", { skip: !shell }, async () => {
     // node stands in for the app's exe (it takes the variable for nothing): what is checked is how a shell reads the line,
-    // with a folder a user's machine may have.
+    // with a folder a user's machine may have. Its last four letters are the typographic single quotes, which PowerShell reads as '.
     const standIn: Runtime = { execPath: process.execPath, versions: { node: process.versions.node, electron: '45.4.1' } };
-    const odd = path.join(dir, "it's a 폴더 $HOME (x86)");
+    const odd = path.join(dir, `it's a 폴더 $HOME (x86) ${String.fromCharCode(0x2018, 0x2019, 0x201a, 0x201b)}`);
     await mkdir(odd, { recursive: true });
     const configPath = path.join(odd, 'relay.json');
     await writeFile(configPath, JSON.stringify({ port, token: 'app-secret', statusCommand: 'cat > /dev/null; printf "[%s]" "$ELECTRON_RUN_AS_NODE"' }));

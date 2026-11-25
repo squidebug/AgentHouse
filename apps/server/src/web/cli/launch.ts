@@ -79,10 +79,14 @@ export function commandShell(): CommandShell {
 }
 
 // One argument as each shell takes it to the letter: between single quotes neither expands anything.
+// PowerShell ends such a string at the four typographic single quotes as it does at ', so each is doubled.
 const QUOTED: Record<CommandShell, (value: string) => string> = {
   bash: (value) => `'${value.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`,
-  powershell: (value) => `'${value.replace(/\\/g, '/').replace(/'/g, "''")}'`,
+  powershell: (value) => `'${value.replace(/\\/g, '/').replace(/['\u{2018}-\u{201B}]/gu, '$&$&')}'`,
 };
+// What a path may not have to stand between double quotes in every shell: what bash or PowerShell
+// expands there, and what ends the string (for PowerShell the three typographic double quotes too).
+const NOT_BETWEEN_DOUBLE_QUOTES = /["$`\u{201C}-\u{201E}]/u;
 
 /** A command line of the relay's, and the shell it is written for when it does not read the same in all of them. */
 export interface RelayCommand {
@@ -113,7 +117,7 @@ export interface RelayWhere {
 export function relayCommand(mode: 'hook' | 'status' | 'subagent', configPath: string, where: RelayWhere = {}): RelayCommand {
   const files = [relayPath(), configPath].map((p) => p.replace(/\\/g, '/'));
   const nodeOnPath = where.nodeOnPath ?? findOnPath('node').length > 0;
-  if (nodeOnPath && files.every((p) => !/["$`]/.test(p))) return { command: `node "${files[0]}" ${mode} "${files[1]}"` };
+  if (nodeOnPath && files.every((p) => !NOT_BETWEEN_DOUBLE_QUOTES.test(p))) return { command: `node "${files[0]}" ${mode} "${files[1]}"` };
   const own = ownNode(where.runtime);
   const parts = [own.file, relayPath(), mode, configPath];
   const given = Object.entries(own.env);
