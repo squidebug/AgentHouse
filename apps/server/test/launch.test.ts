@@ -99,9 +99,10 @@ test("without one the desktop app's Node runs the relay itself: its exe, told to
     command: `ELECTRON_RUN_AS_NODE=1 ${inBash(appNode.execPath)} ${inBash(relayPath())} 'status' ${inBash(config)}`,
     ...told('bash'),
   });
+  // PowerShell cannot give a variable to one command: it is set for the relay and taken away after it.
   const inPowerShell = (file: string) => `'${slash(file).replace(/'/g, "''")}'`;
   assert.deepEqual(relayCommand('status', config, { nodeOnPath: false, runtime: appNode, shell: 'powershell' }), {
-    command: `$env:ELECTRON_RUN_AS_NODE='1'; & ${inPowerShell(appNode.execPath)} ${inPowerShell(relayPath())} 'status' ${inPowerShell(config)}`,
+    command: `$env:ELECTRON_RUN_AS_NODE='1'; & ${inPowerShell(appNode.execPath)} ${inPowerShell(relayPath())} 'status' ${inPowerShell(config)}; $env:ELECTRON_RUN_AS_NODE=$null`,
     ...told('powershell'),
   });
   // A node of the user's that is not on PATH: by its path, quoted for bash and sh, as before.
@@ -116,11 +117,26 @@ test('the quotes PowerShell takes for its own are written so that it reads them 
   const config = path.join(os.tmpdir(), `a${single}b`, 'relay.json');
   const twice = [...single].map((quote) => quote + quote).join('');
   const line = relayCommand('hook', config, { nodeOnPath: false, runtime: appNode, shell: 'powershell' }).command;
-  assert.ok(line.endsWith(` 'hook' '${slash(config).replace(`a${single}b`, `a${twice}b`)}'`), line);
+  assert.ok(line.includes(` 'hook' '${slash(config).replace(`a${single}b`, `a${twice}b`)}';`), line);
   assert.ok(relayCommand('hook', config, { nodeOnPath: false, runtime: appNode, shell: 'bash' }).command.endsWith(` 'hook' ${inBash(config)}`), 'in bash they are letters like any other');
   // The line that reads the same in every shell has its paths between double quotes: not a path with one of these.
   const other = path.join(os.tmpdir(), `a${double}b`, 'relay.json');
   assert.deepEqual(relayCommand('hook', other, { nodeOnPath: true }), { command: `${inBash(process.execPath)} ${inBash(relayPath())} 'hook' ${inBash(other)}` });
+});
+
+test("the program PowerShell is to run is written so that its path is no pattern: [ ] and a backtick with a backtick before them", () => {
+  // After the call operator a path is looked up as a pattern too: one that is no valid pattern does not run.
+  const tick = '`';
+  const odd = `Apps ]portable[ ${tick}x`;
+  const app: Runtime = { execPath: isWindows ? `C:\\${odd}\\AgentHouse.exe` : `/opt/${odd}/agenthouse`, versions: { node: '24.22.3', electron: '45.4.1' } };
+  const config = path.join(os.tmpdir(), odd, 'relay.json');
+  const line = relayCommand('hook', config, { nodeOnPath: false, runtime: app, shell: 'powershell' }).command;
+  const written = `Apps ${tick}]portable${tick}[ ${tick}${tick}x`;
+  assert.ok(line.startsWith(`$env:ELECTRON_RUN_AS_NODE='1'; & '${slash(app.execPath).replace(odd, written)}' `), line);
+  // What the program is given is no pattern to PowerShell: it stays as it is.
+  assert.ok(line.includes(` 'hook' '${slash(config)}';`), line);
+  const inBash = relayCommand('hook', config, { nodeOnPath: false, runtime: app, shell: 'bash' }).command;
+  assert.ok(inBash.startsWith(`ELECTRON_RUN_AS_NODE=1 '${slash(app.execPath)}' `) && inBash.endsWith(` 'hook' '${slash(config)}'`), inBash);
 });
 
 test('a hook names the shell its command is written for, where the CLI is known to take that; a status line cannot', async () => {

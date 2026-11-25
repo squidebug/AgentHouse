@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -42,7 +42,8 @@ before(async () => {
 
 after(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  await rm(dir, { recursive: true, force: true });
+  // A program that just ran may be held for a moment yet.
+  await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
 let configs = 0;
@@ -129,10 +130,14 @@ describe('hook relay', () => {
 
   test("the command line for the desktop app's Node reads right in each shell Claude runs it with", { skip: !shell }, async () => {
     // node stands in for the app's exe (it takes the variable for nothing): what is checked is how a shell reads the line,
-    // with a folder a user's machine may have. Its last four letters are the typographic single quotes, which PowerShell reads as '.
-    const standIn: Runtime = { execPath: process.execPath, versions: { node: process.versions.node, electron: '45.4.1' } };
-    const odd = path.join(dir, `it's a 폴더 $HOME (x86) ${String.fromCharCode(0x2018, 0x2019, 0x201a, 0x201b)}`);
+    // with a folder a user's machine may have. The four letters after (x86) are the typographic single quotes, which
+    // PowerShell reads as '; ]x[ is no valid pattern, and PowerShell looks a program's path up as one.
+    const odd = path.join(dir, `it's a 폴더 $HOME (x86) ${String.fromCharCode(0x2018, 0x2019, 0x201a, 0x201b)} ]x[ ${'`'}y`);
     await mkdir(odd, { recursive: true });
+    // The program lies in that folder too: a copy of node (a second name of the file that runs this test could not be removed on Windows).
+    const program = path.join(odd, path.basename(process.execPath));
+    await copyFile(process.execPath, program);
+    const standIn: Runtime = { execPath: program, versions: { node: process.versions.node, electron: '45.4.1' } };
     const configPath = path.join(odd, 'relay.json');
     await writeFile(configPath, JSON.stringify({ port, token: 'app-secret', statusCommand: 'cat > /dev/null; printf "[%s]" "$ELECTRON_RUN_AS_NODE"' }));
     const through = (file: string, args: string[], input: string) =>
@@ -161,6 +166,9 @@ describe('hook relay', () => {
     assert.ok(arrived(other), 'the event reached the host through PowerShell');
     assert.deepEqual(await through(powershell, ['-NoProfile', '-NonInteractive', '-Command', relayCommand('status', configPath, inPowerShell).command], '{"status":"powershell"}'), { code: 0, stdout: '[]' });
     assert.ok(arrived('{"status":"powershell"}'));
+    // PowerShell keeps a variable that was set for whatever it starts next: the line takes it away after the relay.
+    const after = await through(powershell, ['-NoProfile', '-NonInteractive', '-Command', `${relayCommand('hook', configPath, inPowerShell).command}; "[$env:ELECTRON_RUN_AS_NODE]"`], other);
+    assert.equal(after.stdout.trim(), '[]', 'what PowerShell starts after the relay does not have it');
   });
 
   test('without a status line of the user it prints nothing', async () => {

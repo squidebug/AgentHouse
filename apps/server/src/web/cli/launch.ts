@@ -87,6 +87,9 @@ const QUOTED: Record<CommandShell, (value: string) => string> = {
 // What a path may not have to stand between double quotes in every shell: what bash or PowerShell
 // expands there, and what ends the string (for PowerShell the three typographic double quotes too).
 const NOT_BETWEEN_DOUBLE_QUOTES = /["$`\u{201C}-\u{201E}]/u;
+// The program PowerShell is to run. After its call operator a path is looked up as a pattern as well,
+// and one that is no valid pattern (`]x[`) does not run: [ ] and a backtick each get a backtick before them.
+const calledByPowerShell = (file: string) => QUOTED.powershell(file).replace(/[[\]`]/g, '`$&');
 
 /** A command line of the relay's, and the shell it is written for when it does not read the same in all of them. */
 export interface RelayCommand {
@@ -111,8 +114,9 @@ export interface RelayWhere {
  * without one is the server's own Node used, by its path:
  * - a node of the user's, quoted for bash and sh;
  * - the desktop app's, which is its exe told to be a node for this one command.
- *   Each shell says that its own way, so the line is written for the one Claude
- *   runs it with, and says which where there are two (Windows).
+ *   Each shell says that its own way (PowerShell by setting the variable before
+ *   the command and taking it away after), so the line is written for the one
+ *   Claude runs it with, and says which where there are two (Windows).
  */
 export function relayCommand(mode: 'hook' | 'status' | 'subagent', configPath: string, where: RelayWhere = {}): RelayCommand {
   const files = [relayPath(), configPath].map((p) => p.replace(/\\/g, '/'));
@@ -123,9 +127,13 @@ export function relayCommand(mode: 'hook' | 'status' | 'subagent', configPath: s
   const given = Object.entries(own.env);
   if (!given.length) return { command: parts.map(QUOTED.bash).join(' ') };
   const shell = where.shell ?? commandShell();
-  const line = parts.map(QUOTED[shell]).join(' ');
-  const command = shell === 'powershell' ? `${given.map(([name, value]) => `$env:${name}='${value}'; `).join('')}& ${line}` : `${given.map(([name, value]) => `${name}=${value} `).join('')}${line}`;
-  return { command, ...(process.platform === 'win32' ? { shell } : {}) };
+  const named = process.platform === 'win32' ? { shell } : {};
+  if (shell === 'bash') return { command: `${given.map(([name, value]) => `${name}=${value} `).join('')}${parts.map(QUOTED.bash).join(' ')}`, ...named };
+  // PowerShell cannot give a variable to one command: it is set, and taken away again when the relay has ended.
+  const [program = '', ...rest] = parts;
+  const set = given.map(([name, value]) => `$env:${name}='${value}'; `).join('');
+  const unset = given.map(([name]) => `; $env:${name}=$null`).join('');
+  return { command: `${set}& ${calledByPowerShell(program)} ${rest.map(QUOTED.powershell).join(' ')}${unset}`, ...named };
 }
 
 /**
