@@ -80,10 +80,15 @@ async function run(): Promise<void> {
   /** Brings a web server up and the window to its page; again whenever that server is lost. */
   const connect = async (failed = 0): Promise<void> => {
     const again = (error: unknown) => {
-      // What the server wrote before it ended is its answer: the same start would say the same.
       if (quitting) return;
-      if ((error instanceof ServeError && error.said) || failed + 1 >= TRIES) return giveUp(error);
-      setTimeout(() => void connect(failed + 1), 1000 * (failed + 1));
+      // Tried again whatever the server wrote before it ended: the next start may not say the same (one
+      // sentence of its is a time limit, for a session host that the next start finds up). What the
+      // last try said is what the user is told.
+      if (failed + 1 >= TRIES) return giveUp(error);
+      setTimeout(() => {
+        // The app may have been told to end meanwhile: it starts nothing more then.
+        if (!quitting) void connect(failed + 1);
+      }, 1000 * (failed + 1));
     };
     let next: Served;
     try {
