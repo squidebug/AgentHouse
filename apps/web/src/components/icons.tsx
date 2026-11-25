@@ -156,3 +156,17 @@ export const BackIcon = (p: IconProps) => (
     <path d="M15 5 L8 12 L15 19" />
   </Svg>
 );
+
+/** Skills: what an agent has been taught to do. */
+export const SkillIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M11 4 L12.9 9.1 L18 11 L12.9 12.9 L11 18 L9.1 12.9 L4 11 L9.1 9.1 Z M18.5 15.5 V20.5 M16 18 H21" />
+  </Svg>
+);
+
+/** Memory: the notes an agent is given to keep in mind. */
+export const NoteIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M7 3.5 H14 L18 7.5 V20.5 H7 Z M14 3.5 V7.5 H18 M10 12.5 H15 M10 16.5 H15" />
+  </Svg>
+);

@@ -2,9 +2,9 @@ import { Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogTi
 import { useId, useState } from 'react';
 import type { SessionInfo } from '@agenthouse/protocol';
 import { t } from '../strings';
-import { v } from '../theme/tokens';
+import { motion, v } from '../theme/tokens';
 import { libraryFolders, startFolder, type LibraryFolder } from '../workspace/library';
-import { keySx } from './key';
+import { NoteIcon, SkillIcon } from './icons';
 import { MemoryList } from './Memory';
 import { SkillsList } from './Skills';
 import { switchSide, switchTrack } from './switch';
@@ -12,15 +12,22 @@ import { switchSide, switchTrack } from './switch';
 type Kind = 'skills' | 'memory';
 const TITLE: Record<Kind, string> = { skills: t.skills, memory: t.memory };
 
-// A key of the tree's foot: half of it, edge to edge. The one under the pointer or with the focus lies
-// over the other, so its shadow and its ring show whole.
-const footKey = { flex: 1, minWidth: 0, minHeight: 40, fontWeight: 500, ...keySx, '&:hover, &.Mui-focusVisible': { zIndex: 1 } } as const;
-// Together the two are one block: only its outer corners are round, a little, and where they meet
-// they are square.
-const first = { ...footKey, borderRadius: '8px 0 0 8px' } as const;
-// The line between them is the second one's own left edge, drawn inside it.
-const line = `inset 1px 0 0 ${v.outline}`;
-const second = { ...footKey, borderRadius: '0 8px 8px 0', boxShadow: `${line}, ${v.shadow1}`, '&:hover': { bgcolor: v.thumb, boxShadow: `${line}, ${v.shadow2}` } } as const;
+const ICON = { skills: SkillIcon, memory: NoteIcon } satisfies Record<Kind, unknown>;
+
+// A row of the tree's foot: an icon and a name at the left, where the tree's headings start. It has no
+// face of its own, as nothing has that lies on the page and is not a card: a face there weighed as much
+// as the card of the session in use. Under the pointer it gets the veil.
+const footRow = {
+  justifyContent: 'flex-start',
+  gap: 1,
+  minHeight: 34,
+  pl: '6px',
+  borderRadius: '8px',
+  fontWeight: 500,
+  color: v.on2,
+  transition: `background-color ${motion.fast}, color ${motion.fast}`,
+  '&:hover': { bgcolor: v.hover, color: v.on },
+} as const;
 
 /** Which folder's: shown when sessions run in more than one. The user's own part is the same in each. */
 function FolderSwitch({ folders, cwd, onChange }: { folders: LibraryFolder[]; cwd: string; onChange: (cwd: string) => void }) {
@@ -71,14 +78,17 @@ export function LibraryButtons({ sessions, activeCwd }: { sessions: SessionInfo[
   const folders = libraryFolders(sessions);
   return (
     <>
-      {/* The foot is its two keys and nothing else: each fills its half to the edges. The rows of the
-          tree scroll away under it. */}
-      <Box role="group" aria-label={t.library} sx={{ flex: 'none', display: 'flex', mt: { xs: '6px', md: 0 } }}>
-        {(['skills', 'memory'] as const).map((kind, index) => (
-          <Button key={kind} color="inherit" disabled={!folders.length} onClick={() => setShown(kind)} sx={index ? second : first}>
-            {TITLE[kind]}
-          </Button>
-        ))}
+      {/* The foot: two rows under a line, which parts them from the rows of the tree that scroll above. */}
+      <Box role="group" aria-label={t.library} sx={{ flex: 'none', display: 'flex', flexDirection: 'column', gap: '2px', pt: '6px', borderTop: `1px solid ${v.outline}`, mt: { xs: '6px', md: 0 } }}>
+        {(['skills', 'memory'] as const).map((kind) => {
+          const Icon = ICON[kind];
+          return (
+            <Button key={kind} color="inherit" disabled={!folders.length} onClick={() => setShown(kind)} sx={footRow}>
+              <Icon size={16} />
+              {TITLE[kind]}
+            </Button>
+          );
+        })}
       </Box>
       {shown && folders.length > 0 && <LibraryWindow kind={shown} folders={folders} startCwd={activeCwd} onClose={() => setShown(null)} />}
     </>
