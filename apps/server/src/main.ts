@@ -169,9 +169,10 @@ async function main(): Promise<void> {
   process.on('SIGTERM', shutdown);
   if (args.desktop) {
     // The app closes its end of the pipe when it quits, which is how it asks for this ending on
-    // Windows, where no signal reaches a process. An app that dies closes it too. (On Windows the
-    // system then ends this process with it, before it can tidy up: its record stays, and the next
-    // start takes it for what it is, the record of a server that is gone.)
+    // Windows, where no signal reaches a process. An app that dies closes it too. (On Windows this
+    // process is ended with the app then, before it can tidy up: Node has a child it did not start
+    // detached end with the process that started it. Its record stays, and the next start takes it
+    // for what it is, the record of a server that is gone.)
     const gone = () => void shutdown('SIGTERM');
     process.stdin.on('end', gone).on('close', gone).on('error', gone);
     process.stdin.resume();

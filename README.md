@@ -42,7 +42,7 @@ The Claude plan's 5-hour and weekly windows and what each day took, over the las
 The same page in a window of its own instead of a browser tab. The servers and the sessions are the same.
 
 - **Keys for the terminal**: `Ctrl+W`, `Ctrl+T`, `Ctrl+R`, `F5` and the other keys a browser keeps for itself go to the terminal.
-- **Stays in the tray**: with its window closed it still announces the sessions waiting for you, and the taskbar icon shows how many. Quitting it leaves the sessions running.
+- **Stays in the tray**: with its window closed it still announces the sessions waiting for you, and its tray icon carries a dot while some wait. With the window open, the taskbar icon shows how many. Quitting it leaves the sessions running.
 - **No Node.js needed**: the servers and the session host run on the runtime inside the app, which packs into one folder.
 
 ### Also

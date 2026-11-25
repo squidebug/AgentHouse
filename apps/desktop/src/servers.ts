@@ -1,11 +1,11 @@
 // The web server the window shows. The app starts it on its own Node (the
 // app's exe, told to be a node) and holds its stdin: closing that is how the
 // app asks the server to end, tidily, when it quits. Should the app die, the
-// server ends too: on Windows the system ends a child with the process that
-// started it, at once (the server's record is left, and the next start knows it
-// for one that is gone); elsewhere the server sees its stdin end. The session
-// host, which the web server starts, is nobody's child and lives on with its
-// sessions.
+// server ends too: on Windows at once, where Node has a child it did not start
+// detached end with the process that started it (the server's record is left,
+// and the next start knows it for one that is gone); elsewhere the server sees
+// its stdin end. The session host, which the web server starts, is nobody's
+// child and lives on with its sessions.
 import { spawn } from 'node:child_process';
 import http from 'node:http';
 import { createInterface } from 'node:readline';

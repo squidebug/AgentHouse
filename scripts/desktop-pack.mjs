@@ -125,8 +125,9 @@ writeFileSync(exe, Buffer.from(program.generate()));
 
 // Electron's fuses: switches in the exe itself, each a byte after a marker. The exe must go on
 // running a script as Node does when told to (the servers and the relay are started so). It need
-// not take Node's options from the environment, start a debugger because an argument says so, or
-// give pages loaded from files more than a web page has: the app does none of these.
+// not take Node's options from the environment, start Node's debugger because an argument says so
+// (`--inspect`), or give pages loaded from files more than a web page has: the app does none of
+// these. Chromium's own `--remote-debugging-port` is not among the fuses, and the exe still takes it.
 const FUSE = { runAsNode: 0, nodeOptions: 2, nodeCliInspect: 3, fileProtocolPrivileges: 7 };
 const OFF = [FUSE.nodeOptions, FUSE.nodeCliInspect, FUSE.fileProtocolPrivileges];
 const binary = readFileSync(exe);
@@ -163,7 +164,7 @@ const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(0)} MB`;
 console.log(`${NAME} ${version} for ${process.platform}-${process.arch}: ${out}`);
 console.log(`  ${mb(size(out))} in all, the app's own part ${mb(size(app))}`);
 console.log(`  packages the server loads: ${[...packed].map(([name, has]) => `${name} ${has}`).join(', ')}`);
-console.log(`  fuses ${fuses} (run as node on; Node options, debugger arguments and file pages' extras off)`);
+console.log(`  fuses ${fuses} (run as node on; Node's options, its debugger arguments and file pages' extras off)`);
 console.log(`  as node: Node.js ${said('Node.js')?.detail}, node-pty ${said('node-pty')?.detail}`);
 if (said('node-pty')?.level !== 'ok') {
   console.error('the packed server cannot load node-pty');
