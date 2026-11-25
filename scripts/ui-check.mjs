@@ -1101,7 +1101,12 @@ try {
 
   // Ended from AgentHouse, a session stays listed, ended, with its conversation.
   const agentsDetails = tree.getByRole('button', { name: 'ui-agents 세부 정보' });
-  if ((await agentsDetails.getAttribute('aria-expanded')) === 'true') await agentsDetails.click(); // left open above
+  if ((await agentsDetails.getAttribute('aria-expanded')) === 'true') {
+    await agentsDetails.click(); // left open above
+    // Its details are there until they have folded away, with a key to end that session too. The row
+    // opened next may stand still meanwhile (a tree scrolled to its end), so nothing else waits for it.
+    await tree.getByRole('button', { name: '세션 종료' }).waitFor({ state: 'detached', timeout: 5000 });
+  }
   await tree.getByRole('button', { name: 'ui-helper 세부 정보' }).click();
   await tree.getByRole('button', { name: '세션 종료' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '세션 종료' }).click();
