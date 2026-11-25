@@ -70,10 +70,9 @@ try {
   };
   const pictures = await drawn([16, 20, 24, 32, 40, 48, 64, 128, 256], false);
   writeFileSync(path.join(out, 'icon.ico'), ico(pictures));
-  writeFileSync(path.join(out, 'icon.png'), pictures.at(-1).png);
   // The tray shows it small, at the sizes of a scaled screen at most.
   writeFileSync(path.join(out, 'tray-waiting.ico'), ico(await drawn([16, 20, 24, 32, 40, 48], true)));
-  console.log(`icon.ico (${pictures.map((picture) => picture.size).join(', ')} px), icon.png and tray-waiting.ico in ${out}`);
+  console.log(`icon.ico (${pictures.map((picture) => picture.size).join(', ')} px) and tray-waiting.ico in ${out}`);
 } finally {
   await browser.close();
 }
