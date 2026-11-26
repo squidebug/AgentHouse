@@ -5,6 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import http, { type ServerResponse } from 'node:http';
 import { AUTH_REQUIRED, LOGIN_EXPIRED, type ApiError, type LoginResult } from '@agenthouse/protocol';
+import type { Runtime } from '../../shared/own-node';
 import { webLogger } from '../../shared/state';
 import { readAppSettings, writeAppSettings } from '../app-settings';
 import { Conversations } from '../conversations';
@@ -38,6 +39,8 @@ export interface ServerOptions {
    * the folders of its stand-ins, or none (''), so that it never runs the CLIs installed on the machine.
    */
   cliPath?: string;
+  /** The Node the environment check takes this server to run on: its own, unless a check says the desktop app's. */
+  runtime?: Runtime;
   /** How the user ends the session host, for the environment check (default `pnpm stop`); null in the desktop app, whose tray does it. */
   stopCommand?: string | null;
   /** How the user gets a new login address, for a page that is not logged in (default `pnpm start`); null in the desktop app, which logs its window in itself. */
@@ -125,6 +128,7 @@ export async function createAgentHouseServer(options: ServerOptions): Promise<Ag
     },
     host.stateDir,
     options.cliPath,
+    options.runtime,
   );
   const manager = new SessionManager({
     env,

@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { VENDOR_NAMES, type CliStatus, type EnvReport } from '@agenthouse/protocol';
+import { VENDOR_NAMES, type CliStatus, type EnvMessage, type EnvReport } from '@agenthouse/protocol';
 import { gitBashPath } from '../claude/settings';
 import { AGENTS_JSON_SINCE, SUBAGENT_STATUS_LINE_SINCE, versionAtLeast } from '../claude/versions';
 import { hostBuildId } from '../shared/build';
@@ -75,11 +75,15 @@ export function outsidePath(name: string, folders = usualFolders()): string[] {
   return findOnPath(name, { ...process.env, PATH: folders.join(path.delimiter) }).filter((file) => !onPath.has(path.dirname(file).toLowerCase()));
 }
 
-function cliChecks(status: CliStatus, other: CliStatus): Check[] {
+/** What is said of one CLI. `messages`: what the environment check said, which alone knows why a CLI that is there cannot start. */
+export function cliChecks(status: CliStatus, other: CliStatus, messages: readonly EnvMessage[] = []): Check[] {
   const name = VENDOR_NAMES[status.vendor];
   // Chosen in the environment check, and gone or not a program now: nothing of this CLI launches.
   const unusable: Check[] = status.chosenError ? [{ level: 'error', label: name, detail: `지정한 파일을 쓸 수 없음: ${status.chosenError} · ${status.chosen}` }] : [];
   if (!status.installs.length && !status.chosenError) {
+    // There, as a script that no node here can run: said as the environment check says it, with no command that would install it.
+    const nodeless = messages.find((message) => message.id === `ENV_${status.vendor.toUpperCase()}_NEEDS_NODE`);
+    if (nodeless) return [{ level: 'warn', label: name, detail: nodeless.text }];
     const elsewhere = outsidePath(status.vendor);
     // AgentHouse runs what the user's shell would; this one the shell does not find either.
     if (elsewhere.length) return elsewhere.map((file) => ({ level: 'warn', label: name, detail: `PATH 밖에 있어 쓰지 않음 · ${file}` }));
@@ -181,7 +185,7 @@ export async function runChecks(options: DoctorOptions): Promise<Check[]> {
     [claude, codex],
     [codex, claude],
   ] as const) {
-    checks.push(...cliChecks(status, other));
+    checks.push(...cliChecks(status, other, report.messages));
     if (status.vendor === 'claude' && status.installs.length) checks.push(...claudeFeatureChecks(status), hookCheck(report));
   }
 

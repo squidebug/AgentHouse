@@ -85,6 +85,13 @@ async function probeCli(vendor: Vendor, chosen: string | null, where: Required<W
 }
 
 /**
+ * A CLI that PATH has only as a script, with no node here to run it: it is installed and cannot
+ * start. Said in these words wherever it is said (the environment check, a session that is refused).
+ */
+export const needsNodeText = (vendor: Vendor): Words =>
+  words(`${VENDOR_NAMES[vendor]}가 Node.js 스크립트로 설치되어 있는데, 실행할 node를 찾지 못했습니다.`, `${VENDOR_NAMES[vendor]} is installed as a Node.js script, and no node was found to run it.`);
+
+/**
  * Why Claude would not run AgentHouse's hooks (status, usage): a managed policy, or the user's own
  * setting. Nothing else keeps them away: the relay has a command line for whichever shell Claude
  * runs it with, on whichever Node (`relayCommand`).
@@ -116,7 +123,7 @@ function messagesFor(report: Facts, blocker: HookBlocker, lang: Lang): EnvMessag
     if (!status.installs.length) {
       if (status.needsNode) {
         // Only the desktop app's own Node can come here: a node of the user's runs the script itself.
-        messages.push({ id: `ENV_${id}_NEEDS_NODE`, level: 'warn', text: say(`${name}가 Node.js 스크립트로 설치되어 있는데, 실행할 node를 찾지 못했습니다.`, `${name} is installed as a Node.js script, and no node was found to run it.`) });
+        messages.push({ id: `ENV_${id}_NEEDS_NODE`, level: 'warn', text: needsNodeText(status.vendor)[lang] });
       } else if (claude.installs.length || codex.installs.length) {
         messages.push({ id: `ENV_${id}_MISSING`, level: 'info', text: say(`${name}가 설치되어 있지 않습니다.`, `${name} is not installed.`), command: INSTALL_COMMAND[status.vendor] });
       }
@@ -217,6 +224,11 @@ export class EnvService {
 
   async cli(vendor: Vendor, refresh = false, lang: Lang = 'ko'): Promise<CliStatus> {
     return spoken((await this.found(refresh)).facts.clis[vendor], lang);
+  }
+
+  /** Whether the look that `cli` last told of found this CLI as a script that no node here can run: why none of it starts, though it is installed. */
+  async needsNode(vendor: Vendor): Promise<boolean> {
+    return (await this.found(false)).facts.clis[vendor].needsNode === true;
   }
 
   /**

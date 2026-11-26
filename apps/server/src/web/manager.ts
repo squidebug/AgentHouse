@@ -9,7 +9,7 @@ import { claudeConfigDir } from '../claude/settings';
 import { AGENTS_JSON_SINCE, HOOK_SHELL_SINCE, SUBAGENT_STATUS_LINE_SINCE, versionAtLeast } from '../claude/versions';
 import { buildLaunch, LaunchError } from './cli/launch';
 import { scriptCommand } from './cli/resolve';
-import { EnvService, INSTALL_COMMAND } from './doctor';
+import { EnvService, INSTALL_COMMAND, needsNodeText } from './doctor';
 import { ExternalSessions } from './external';
 import type { HostClient } from './host-client';
 import { HostRequestError, type CloseResult, type ComposeOutcome } from '../shared/host-protocol';
@@ -213,7 +213,11 @@ export class SessionManager extends EventEmitter {
         throw new LaunchError(words(`지정한 ${name} 실행 파일을 쓸 수 없습니다. ${status.chosenError}`, `The file chosen for ${name} cannot be used. ${why}`), 'ENV_CLI_CHOSEN_UNUSABLE', 409);
       }
       const selected = status.selected === null ? undefined : status.installs[status.selected];
-      if (!selected) throw new LaunchError(MISSING_TEXT[opts.vendor], 'ENV_CLI_MISSING', 409, INSTALL_COMMAND[opts.vendor]);
+      if (!selected) {
+        // Installed, as a script nothing here can start: the command that installs it would say the wrong thing.
+        if (await this.options.env.needsNode(opts.vendor)) throw new LaunchError(needsNodeText(opts.vendor), 'ENV_CLI_MISSING', 409);
+        throw new LaunchError(MISSING_TEXT[opts.vendor], 'ENV_CLI_MISSING', 409, INSTALL_COMMAND[opts.vendor]);
+      }
       install = selected;
     }
 

@@ -7,7 +7,8 @@ import { childEnv, envWithout } from '../src/shared/child-env';
 import { inElectron, ownNode, RUN_AS_NODE, type Runtime } from '../src/shared/own-node';
 import { needsNode, resolveCli, resolveShim, scriptCommand, scriptNode } from '../src/web/cli/resolve';
 import { EnvService } from '../src/web/doctor';
-import { installFakeClaude } from './helpers';
+import { cliChecks } from '../src/web/doctor-command';
+import { installFakeClaude, login, request, startServer } from './helpers';
 
 const isWindows = process.platform === 'win32';
 const windowsOnly = { skip: !isWindows };
@@ -127,7 +128,31 @@ test('the environment check says so when a CLI is a script and no node is there 
     assert.match(said?.text ?? '', /node/);
     assert.equal((await new EnvService(dir, undefined, undefined, bin, app).report(true, 'en')).messages.find((m) => m.id === 'ENV_CLAUDE_NEEDS_NODE')?.text, 'Claude Code is installed as a Node.js script, and no node was found to run it.');
     assert.ok(!report.messages.some((m) => m.id === 'ENV_CODEX_NEEDS_NODE'), 'only of the CLI it is true of');
+    // The doctor in the terminal says the same of it, not that it is missing with a command to install it.
+    assert.deepEqual(cliChecks(report.clis.claude, report.clis.codex, report.messages), [{ level: 'warn', label: 'Claude Code', detail: said?.text }]);
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a session of a CLI that is a script with no node to run it is refused for that reason, not as a CLI that is missing', windowsOnly, async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'agenthouse-nodeless-start-'));
+  const bin = path.join(dir, 'bin');
+  installFakeClaude(bin);
+  // A web server whose environment check looks in that folder alone, as the desktop app's Node would.
+  const server = await startServer({ cliPath: bin, runtime: app });
+  try {
+    const headers = { authorization: await login(server), origin: `http://127.0.0.1:${server.port}` };
+    const refused = await request(server.port, 'POST', '/api/sessions', { headers, body: { vendor: 'claude', cwd: dir } });
+    // No command to install it: it is installed.
+    assert.deepEqual([refused.status, refused.json], [409, { error: 'Claude Code가 Node.js 스크립트로 설치되어 있는데, 실행할 node를 찾지 못했습니다.', code: 'ENV_CLI_MISSING' }]);
+    const inEnglish = await request(server.port, 'POST', '/api/sessions', { headers: { ...headers, 'accept-language': 'en' }, body: { vendor: 'claude', cwd: dir } });
+    assert.equal((inEnglish.json as { error?: string }).error, 'Claude Code is installed as a Node.js script, and no node was found to run it.');
+    // A CLI that is not there at all is said to be missing, with the command that installs it.
+    const missing = await request(server.port, 'POST', '/api/sessions', { headers, body: { vendor: 'codex', cwd: dir } });
+    assert.deepEqual([missing.status, (missing.json as { code?: string; command?: string }).code, typeof (missing.json as { command?: string }).command], [409, 'ENV_CLI_MISSING', 'string']);
+  } finally {
+    await server.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

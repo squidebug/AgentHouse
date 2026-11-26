@@ -10,6 +10,7 @@ import { HostClient } from '../src/web/host-client';
 import { createSessionHost, type SessionHost } from '../src/host/server';
 import { childEnv } from '../src/shared/child-env';
 import type { SpawnSpec } from '../src/shared/host-protocol';
+import type { Runtime } from '../src/shared/own-node';
 import { createAgentHouseServer, type AgentHouseServer } from '../src/web/http/server';
 
 export const fakeAgentPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-agent.mjs');
@@ -63,9 +64,10 @@ export interface TestServer extends AgentHouseServer {
  * A web server and a session host of its own, both in this process. close() ends both.
  * `claudeSessions` stands in for Claude Code's own list of sessions, and `cliPath` names the folders
  * a stand-in CLI is in; without them nothing is asked and no CLI is found (`noRealCli`). The commands
- * are what the server tells the user to run, or null as the desktop app has it.
+ * are what the server tells the user to run, or null as the desktop app has it, and `runtime` is the
+ * Node its environment check takes it to run on, when that is to be the desktop app's.
  */
-export async function startServer(options: { claudeSessions?: () => Promise<unknown>; cliPath?: string; startCommand?: string | null; stopCommand?: string | null } = {}): Promise<TestServer> {
+export async function startServer(options: { claudeSessions?: () => Promise<unknown>; cliPath?: string; startCommand?: string | null; stopCommand?: string | null; runtime?: Runtime } = {}): Promise<TestServer> {
   const stateDir = await tempStateDir();
   const host = await createSessionHost({ stateDir, idleExitMs: null });
   const client = await HostClient.connect({ stateDir, spawn: false });
