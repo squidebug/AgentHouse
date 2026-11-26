@@ -37,9 +37,13 @@ if (flag !== -1 && !process.argv[flag + 1]) {
 }
 // The app's own folder, which is made anew: not a folder the app is put into.
 const out = flag === -1 ? path.join(desktop, 'out', `${NAME}-win32-${process.arch}`) : path.resolve(process.argv[flag + 1]);
-// So what is there goes, and only this is taken for the app's folder: none yet, an empty one, or an app packed before.
-const packedBefore = existsSync(path.join(out, `${NAME}.exe`)) && existsSync(path.join(out, 'resources', 'app', 'package.json'));
-if (existsSync(out) && !packedBefore && !(statSync(out).isDirectory() && readdirSync(out).length === 0)) {
+// The first file this script puts into that folder. It says the folder is the script's to make anew,
+// also when a run did not get to its end (stopped while Electron was copied, a rename that failed).
+const MARK = '.agenthouse-pack';
+// So what is there goes, and only this is taken for the app's folder: none yet, an empty one, one this
+// script made or began to make, or an app packed before there was a mark (its exe, and what names its main script).
+const ours = existsSync(path.join(out, MARK)) || (existsSync(path.join(out, `${NAME}.exe`)) && existsSync(path.join(out, 'resources', 'app', 'package.json')));
+if (existsSync(out) && !ours && !(statSync(out).isDirectory() && readdirSync(out).length === 0)) {
   console.error(`${out} holds something else, and making the app there would remove it.\n--out names the app's own folder: a new one, an empty one, or an app packed before.`);
   process.exit(2);
 }
@@ -56,7 +60,8 @@ if (missing.length) {
 // Electron as its package has it (downloaded the first time the package is asked for its path).
 const electronExe = desktopRequire('electron');
 rmSync(out, { recursive: true, force: true });
-mkdirSync(path.dirname(out), { recursive: true });
+mkdirSync(out, { recursive: true });
+writeFileSync(path.join(out, MARK), 'Made by scripts/desktop-pack.mjs, which makes this folder anew each time it runs.\n');
 cpSync(path.dirname(electronExe), out, { recursive: true });
 // Electron's own sample app: with no app beside it, the exe would open that.
 rmSync(path.join(out, 'resources', 'default_app.asar'), { force: true });
