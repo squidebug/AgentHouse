@@ -398,7 +398,6 @@ try {
   check((await sessionNow(id))?.state === 'running', 'opened again: the session is there, still running, in the pane it was in');
   const { bounds } = (await windows())[0];
   check(bounds.x === 60 && bounds.y === 40 && bounds.width === 1180 && bounds.height === 760, 'and the window is where it was left', JSON.stringify(bounds));
-  check(errors.length === 0, 'no errors in the page', errors.slice(0, 3).join(' | '));
   const mine = record();
   await tray('종료');
   await ended();
@@ -465,6 +464,8 @@ try {
   }, 20_000);
   if (back) reopened = back.pid;
   check(lost === 0 && Boolean(back), 'a start that came while everything was ending is not lost: the app opens again once that is done', `that start ended with ${lost}; ${back ? `a web server on port ${back.port}` : 'no app came up'}`);
+  // Read here, at the end: every run of the app above adds to them, the last ones as the first.
+  check(errors.length === 0, 'no errors in the page, in any run of the app', errors.slice(0, 3).join(' | '));
 } catch (error) {
   check(false, 'the check ran to the end', String(error?.message ?? error).split('\n')[0]);
   const line = error?.stack?.split('\n').find((frame) => frame.includes('desktop-check.mjs'));
