@@ -12,6 +12,10 @@ import { chromium } from 'playwright-core';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const at = process.argv.indexOf('--out');
+if (at !== -1 && !process.argv[at + 1]) {
+  console.error('--out needs a folder: the one the icons are written to');
+  process.exit(2);
+}
 const out = at === -1 ? path.join(root, 'apps/desktop/assets') : path.resolve(process.argv[at + 1]);
 mkdirSync(out, { recursive: true });
 

@@ -38,6 +38,12 @@ if (before && (!flag('--out') || before === path.resolve(flag('--out')))) {
   console.error('--before compares with the screenshots of an earlier run: give --out as well, another folder');
   process.exit(2);
 }
+if (process.argv.includes('--packed')) {
+  console.error('--packed is for the canary: a packed app has no fake agent to check the page with');
+  process.exit(2);
+}
+// Which Node runs the servers. A word it does not know ends the check here, like the two above: before a folder is made.
+const runtime = serverRuntime();
 // What the page of screenshots calls each scene (the name of its files, without the mode).
 const SCENES = {
   'startup-first': '시작 화면 · 첫 실행',
@@ -86,12 +92,7 @@ const home = path.join(scratch, 'home');
 const config = path.join(scratch, 'claude');
 const work = path.join(scratch, 'work');
 mkdirSync(work, { recursive: true });
-if (process.argv.includes('--packed')) {
-  console.error('--packed is for the canary: a packed app has no fake agent to check the page with');
-  process.exit(2);
-}
-const runtime = serverRuntime();
-const env = { ...process.env, AGENTHOUSE_HOME: home, CLAUDE_CONFIG_DIR: config, ...runtime.env };
+const env ={ ...process.env, AGENTHOUSE_HOME: home, CLAUDE_CONFIG_DIR: config, ...runtime.env };
 writeSampleSession({ home, config, cwd: work });
 // Plan usage for the top bar's chip and the usage screen: what its two windows stand at.
 const used = writeUsageLog({ home });
