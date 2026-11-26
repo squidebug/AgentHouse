@@ -4,7 +4,8 @@
 
 /** The picture's side in pixels: twice the 16 the taskbar shows it at, for a screen that is scaled. */
 export const BADGE_SIZE = 32;
-// The page's color for what waits for the user, as its dark theme has it, and the brown it writes on that.
+// The page's color for what waits for the user, as its dark theme has it, and a brown dark enough to be
+// read on it. (That one is the badge's own: the page writes in the first color, never on it.)
 const DISC = [0xff, 0xb7, 0x7c];
 const INK = [0x3b, 0x1d, 0x00];
 
