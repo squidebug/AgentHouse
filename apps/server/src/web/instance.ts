@@ -3,10 +3,10 @@
 // delegations and handing an answer over twice; a second start opens the
 // first one's address instead.
 import { readFileSync, rmSync } from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import { isAlive } from '../shared/kill-tree';
 import { notSaved, writeJsonFile } from '../shared/state';
+import { askLocal, LOGIN_CODE, takesKey } from './local';
 
 export interface WebServerRecord {
   pid: number;
@@ -29,33 +29,16 @@ function read(stateDir: string): WebServerRecord | null {
   }
 }
 
-// A login code as a web server makes one (access.ts): nothing but letters, digits, `-` and `_`.
-const LOGIN_CODE = /^[A-Za-z0-9_-]{16,128}$/;
-
 /**
  * An address that logs a browser in to the web server on this port, if one listens there and takes
  * this key. Whatever listens there is the port of a record that may be old, so of its answer only a
  * login code is taken, and the address is made here: the start hands it to the system to open, which
  * opens a program as readily as a page.
  */
-function loginAddress(port: number, key: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: '/auth/code', headers: { authorization: `Bearer ${key}` }, timeout: 2000 }, (res) => {
-      const chunks: Buffer[] = [];
-      res.on('data', (chunk: Buffer) => chunks.push(chunk));
-      res.on('end', () => {
-        try {
-          const code = (JSON.parse(Buffer.concat(chunks).toString('utf8')) as { code?: unknown }).code;
-          resolve(res.statusCode === 200 && typeof code === 'string' && LOGIN_CODE.test(code) ? `http://127.0.0.1:${port}/?code=${code}` : null);
-        } catch {
-          resolve(null);
-        }
-      });
-    });
-    req.on('timeout', () => req.destroy());
-    req.on('error', () => resolve(null));
-    req.end();
-  });
+async function loginAddress(port: number, key: string): Promise<string | null> {
+  const { status, json } = await askLocal(port, key, '/auth/code', { method: 'POST' });
+  const code = (json as { code?: unknown } | null)?.code;
+  return status === 200 && typeof code === 'string' && LOGIN_CODE.test(code) ? `http://127.0.0.1:${port}/?code=${code}` : null;
 }
 
 /**
@@ -70,17 +53,10 @@ export async function runningWebServer(stateDir: string): Promise<(WebServerReco
 }
 
 /** The web server serving this state folder, if one runs and takes its key; unlike runningWebServer, it asks for nothing. */
-export function webServerAnswering(stateDir: string): Promise<WebServerRecord | null> {
+export async function webServerAnswering(stateDir: string): Promise<WebServerRecord | null> {
   const record = read(stateDir);
-  if (!record || record.pid === process.pid || !isAlive(record.pid)) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port: record.port, path: '/api/auth', headers: { authorization: `Bearer ${record.key}` }, timeout: 2000 }, (res) => {
-      res.resume();
-      resolve(res.statusCode === 200 ? record : null);
-    });
-    req.on('timeout', () => req.destroy());
-    req.on('error', () => resolve(null));
-  });
+  if (!record || record.pid === process.pid || !isAlive(record.pid)) return null;
+  return (await takesKey(record.port, record.key)) ? record : null;
 }
 
 /** Notes this web server for a later start to find; replaced atomically, readable by the user only. */

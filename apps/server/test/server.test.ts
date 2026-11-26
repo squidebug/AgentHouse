@@ -305,6 +305,30 @@ describe('staying up', () => {
     }
   });
 
+  test('an answer at a recorded port that begins and does not come to its end is no answer: a second start goes on', async () => {
+    const dir = await tempStateDir();
+    // Something at the port of a record left behind sends the head and a part of the body, then nothing more, or cuts the connection there.
+    let cut = false;
+    const other = http.createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' });
+      res.write('{"code":"');
+      if (cut) setTimeout(() => res.socket?.destroy(), 50);
+    });
+    await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve));
+    const { port } = other.address() as { port: number };
+    const within = <T>(asked: Promise<T>, ms: number) => Promise.race([asked, sleep(ms).then(() => 'still asking' as const)]);
+    try {
+      writeFileSync(webServerFile(dir), JSON.stringify({ pid: process.ppid, port, url: `http://127.0.0.1:${port}/`, key: 'a-key' }));
+      assert.equal(await within(runningWebServer(dir), 8000), null, 'an answer that stops midway: given up when nothing more comes');
+      cut = true;
+      assert.equal(await within(runningWebServer(dir), 8000), null, 'a connection cut midway');
+    } finally {
+      other.closeAllConnections();
+      await new Promise((resolve) => other.close(resolve));
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test('--stop ends the web server of the state folder, asking it only whether it is there', async () => {
     const dir = await tempStateDir();
     // A stand-in web server in a process of its own: it prints what it is asked, and takes one key.
