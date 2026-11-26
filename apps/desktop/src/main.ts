@@ -173,13 +173,20 @@ async function run(): Promise<void> {
   });
   // The page counts who waits for the user in its title. The taskbar's button shows the number, and the
   // tray, which is all there is of the app while its window is hidden, a dot and the number in its tooltip.
-  win.on('page-title-updated', (_event, title) => {
-    const count = waiting(title);
+  let count = 0;
+  const mark = () => {
     win?.setOverlayIcon(count ? nativeImage.createFromBitmap(badge(count), { width: BADGE_SIZE, height: BADGE_SIZE, scaleFactor: 2 }) : null, count ? said.waiting(count) : '');
     if (tray.isDestroyed()) return;
     tray.setImage(count ? iconWaiting : icon);
     tray.setToolTip(count ? `AgentHouse · ${said.waiting(count)}` : 'AgentHouse');
+  };
+  win.on('page-title-updated', (_event, title) => {
+    count = waiting(title);
+    mark();
   });
+  // A window that was hidden comes back with a new button on the taskbar, and Windows gives that one no
+  // number: not the one it had, not one that came while it was hidden. It is given again as the window shows.
+  win.on('show', mark);
   // A click on a notification: the page asks for its window (preload.ts). Only the window's own page is listened to.
   ipcMain.on('agenthouse:show', (event) => {
     if (win && event.sender === win.webContents && served && sameOrigin(event.senderFrame?.url ?? '', served.origin)) show();

@@ -300,6 +300,24 @@ try {
   await api('POST', `/api/sessions/${id}/compose`, { text: 'approval please' });
   const counted = await until(async () => ((await windows())[0].title.startsWith('(1) ') ? (await windows())[0].title : null), 10_000);
   check(Boolean(counted), 'a session that waits is counted in the window\'s title', counted || (await windows())[0].title);
+  // The taskbar's button is given that number, and given it again when a window that was hidden is
+  // shown: it comes back with a new button, which has none. (What the taskbar draws is not read here:
+  // what the app gives its window is.)
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    const give = win.setOverlayIcon.bind(win);
+    globalThis.marked = [];
+    win.setOverlayIcon = (image, description) => {
+      globalThis.marked.push(image ? description : null);
+      give(image, description);
+    };
+  });
+  await inWindow('hide');
+  await sleep(500);
+  await inWindow('show');
+  await until(() => app.evaluate(() => globalThis.marked.length > 0), 3000);
+  const marked = await app.evaluate(() => globalThis.marked);
+  check(marked.length > 0 && marked.at(-1) === '1개 대기', "hidden and shown again, the window's taskbar button is given its number again", JSON.stringify(marked));
   term.type('y');
   check(Boolean(await until(async () => (await windows())[0].title === 'AgentHouse', 10_000)), 'and no longer once it was answered');
 
