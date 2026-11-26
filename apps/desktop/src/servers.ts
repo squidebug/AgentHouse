@@ -7,9 +7,9 @@
 // its stdin end. The session host, which the web server starts, is nobody's
 // child and lives on with its sessions.
 import { spawn } from 'node:child_process';
-import http from 'node:http';
 import { createInterface } from 'node:readline';
 import { ownNode } from '../../server/src/shared/own-node';
+import { askLocal, takesKey } from '../../server/src/web/local';
 import { announced, type Announced } from './rules';
 
 export interface Served extends Announced {
@@ -31,33 +31,12 @@ const START_MS = 30_000;
 const END_MS = 5000;
 const LOOK_MS = 3000;
 
-/** What the server answers to a local tool that presents its key: the status, and the body if it is JSON. */
-function ask(port: number, key: string, route: string): Promise<{ status: number; json: unknown }> {
-  return new Promise((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port, path: route, headers: { authorization: `Bearer ${key}` }, timeout: 2000 }, (res) => {
-      const chunks: Buffer[] = [];
-      res.on('data', (chunk: Buffer) => chunks.push(chunk));
-      res.on('end', () => {
-        let json: unknown = null;
-        try {
-          json = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        } catch {
-          // not JSON
-        }
-        resolve({ status: res.statusCode ?? 0, json });
-      });
-    });
-    req.on('timeout', () => req.destroy());
-    req.on('error', () => resolve({ status: 0, json: null }));
-  });
-}
-
-/** Whether the server on that port still takes its key. */
-const answers = async (port: number, key: string): Promise<boolean> => (await ask(port, key, '/api/auth')).status === 200;
-
-/** How many sessions of AgentHouse's own run now (those started elsewhere are only watched); null when the server does not say, which is not none. */
+/**
+ * How many sessions of AgentHouse's own run now (those started elsewhere are only watched); null when
+ * the server does not say, which is not none. Asked as any local tool asks the server, with its key.
+ */
 export async function running(served: Pick<Announced, 'port' | 'key'>): Promise<number | null> {
-  const { json } = await ask(served.port, served.key, '/api/sessions');
+  const { json } = await askLocal(served.port, served.key, '/api/sessions');
   return Array.isArray(json) ? json.filter((session: { state?: unknown; external?: unknown } | null) => session?.state === 'running' && session.external !== true).length : null;
 }
 
@@ -122,7 +101,7 @@ export function serve(main: string, args: readonly string[]): Promise<Served> {
         ? new Promise<void>((gone) => {
             let missed = 0;
             const look = setInterval(async () => {
-              if (!released) missed = (await answers(said.port, said.key)) ? 0 : missed + 1;
+              if (!released) missed = (await takesKey(said.port, said.key)) ? 0 : missed + 1;
               if (!released && missed < 2) return;
               clearInterval(look);
               if (!released) gone();

@@ -2,6 +2,7 @@
 // on a node: what its server said, where its window may go and what it hands to
 // the system to open, where the window comes up, how many sessions wait, what
 // the tray offers, and which starts of the exe are not a user opening the app.
+import { LOGIN_CODE } from '../../server/src/web/local';
 import type { Words } from './words';
 
 /** What the web server prints first when started with `--json`: where it is, and an address that logs a page in. */
@@ -14,9 +15,6 @@ export interface Announced {
   /** It ran before this start, which started nothing. */
   already: boolean;
 }
-
-// A login code as the web server makes one: nothing but letters, digits, `-` and `_`.
-const LOGIN_CODE = /^[A-Za-z0-9_-]{16,128}$/;
 
 /** That line, taken only as what it should be: an address of this machine, on the port it names, with a login code. */
 export function announced(line: string): Announced | null {

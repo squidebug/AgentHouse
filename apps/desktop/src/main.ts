@@ -8,6 +8,7 @@ import { app, dialog, ipcMain, Menu, nativeImage, Tray, type BrowserWindow } fro
 import { mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { defaultStateDir, webLogFile } from '../../server/src/shared/state';
 import { badge, BADGE_SIZE } from './badge';
 import { readKept, writeKept } from './kept';
 import { sameOrigin, scriptRun, trayItems, waiting } from './rules';
@@ -15,8 +16,8 @@ import { running, serve, ServeError, stopAll, type Served } from './servers';
 import { openWindow } from './window';
 import { wordsFor } from './words';
 
-// The state folder of the servers; the app's own files (its window's profile, what it keeps) lie in it.
-const stateDir = process.env.AGENTHOUSE_HOME || path.join(os.homedir(), '.agenthouse');
+// The state folder of the servers, where they look for it; the app's own files (its window's profile, what it keeps) lie in it.
+const stateDir = defaultStateDir();
 // This file is built to apps/desktop/dist; the web server's script is where its own build put it.
 const serverMain = path.resolve(__dirname, '../../server/dist/main.js');
 const icon = path.resolve(__dirname, '../assets/icon.ico');
@@ -73,7 +74,7 @@ async function run(): Promise<void> {
   const said = wordsFor(app.getLocale());
   const userData = app.getPath('userData');
   const giveUp = (error: unknown) => {
-    dialog.showErrorBox(said.cannotStart, (error instanceof ServeError && error.said) || said.noServer(path.join(stateDir, 'logs', 'web.log')));
+    dialog.showErrorBox(said.cannotStart, (error instanceof ServeError && error.said) || said.noServer(webLogFile(stateDir)));
     app.quit();
   };
 

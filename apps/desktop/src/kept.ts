@@ -1,6 +1,8 @@
 // What the app keeps between its runs, in its own folder of the state folder:
-// small JSON files, each written whole or not at all, like the others there.
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+// small JSON files, written the way the servers write theirs there (whole or
+// not at all, for the user alone).
+import { readFileSync } from 'node:fs';
+import { writeJsonFile } from '../../server/src/shared/state';
 
 /** What a file holds; undefined when there is none, or it is not JSON. */
 export function readKept(file: string): unknown {
@@ -14,8 +16,7 @@ export function readKept(file: string): unknown {
 /** Nothing the app keeps is worth stopping for: what could not be written is as it was before. */
 export function writeKept(file: string, value: unknown): void {
   try {
-    writeFileSync(`${file}.tmp`, JSON.stringify(value), { mode: 0o600 });
-    renameSync(`${file}.tmp`, file);
+    writeJsonFile(file, value);
   } catch {
     // not kept
   }
