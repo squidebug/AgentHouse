@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findOnPath, scriptNode } from './web/cli/resolve';
+import { findOnPath, scriptCommand } from './web/cli/resolve';
 import { doctor } from './web/doctor-command';
 import { askSessions } from './claude/sessions';
 import { HostClient, stopHosts } from './web/host-client';
@@ -121,7 +121,7 @@ async function main(): Promise<void> {
   process.on('unhandledRejection', report('unhandled'));
 
   const host = await HostClient.connect({ stateDir, spawn: true });
-  const fakeNode = args.allowFake ? scriptNode(null) : null;
+  const fake = args.allowFake ? scriptCommand(fakeAgentPath) : null;
   const app = await createAgentHouseServer({
     // The default port keeps bookmarks and logins working; the next ones if it is taken.
     port: args.port ?? DEFAULT_PORT,
@@ -139,7 +139,7 @@ async function main(): Promise<void> {
     // With the test double allowed it also stands in for Claude Code's list of sessions: a check
     // shows the sessions it made up, never the ones the user really has open. It is a script of the
     // user's as a CLI is: with no node to run it, nothing is asked.
-    ...(args.allowFake ? { fakeAgentPath, claudeSessions: fakeNode ? () => askSessions({ file: fakeNode, args: [fakeAgentPath, 'agents', '--json'] }, childEnv()) : null } : {}),
+    ...(args.allowFake ? { fakeAgentPath, claudeSessions: fake ? () => askSessions({ file: fake.file, args: [...fake.args, 'agents', '--json'] }, childEnv()) : null } : {}),
   });
   if (!dev) recordWebServer(stateDir, { port: app.port, url: app.url, key: app.key });
 

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { childEnv, envWithout } from '../src/shared/child-env';
 import { inElectron, ownNode, RUN_AS_NODE, type Runtime } from '../src/shared/own-node';
-import { needsNode, resolveShim, scriptNode } from '../src/web/cli/resolve';
+import { needsNode, resolveCli, resolveShim, scriptCommand, scriptNode } from '../src/web/cli/resolve';
 import { EnvService } from '../src/web/doctor';
 import { installFakeClaude } from './helpers';
 
@@ -54,6 +54,11 @@ test("a script of the user's runs on a node of the user's, never on the app's ow
     assert.equal(scriptNode(null, { runtime: app, env: { PATH: '' } }), null, 'without one the script cannot run');
     const beside = nodeIn(path.join(root, 'npm'));
     assert.equal(scriptNode(path.join(root, 'npm'), { runtime: app, env }), beside, 'the node beside a shim comes first, as the shim itself says');
+    // A script as a terminal starts it (a CLI's, the test double): that node with the script, or nothing.
+    const script = path.join(root, 'fake-agent.mjs');
+    assert.deepEqual(scriptCommand(script, null, { runtime: app, env }), { file: onPath, args: [script] });
+    assert.deepEqual(scriptCommand(script, null, { runtime: plain, env: { PATH: '' } }), { file: process.execPath, args: [script] });
+    assert.equal(scriptCommand(script, null, { runtime: app, env: { PATH: '' } }), null);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -76,6 +81,12 @@ test("in the desktop app an npm shim's script resolves to a node of the user's, 
     assert.equal(resolveShim(shim, text, without), null, 'nothing a terminal can run');
     assert.equal(needsNode(shim, without), true, 'and the reason is known');
     assert.equal(needsNode(shim, { runtime: plain, env: { PATH: '' } }), false, "a node of the user's runs it itself");
+    // The same of a whole PATH, in one look at it: what can start, and whether a script was left out for want of a node.
+    const npm = path.join(dir, 'npm');
+    assert.deepEqual(resolveCli('claude', { runtime: app, env: { PATH: npm } }), { installs: [], nodeless: true });
+    assert.deepEqual(resolveCli('claude', { runtime: app, env: { PATH: [npm, path.join(dir, 'bin')].join(path.delimiter) } }), { installs: [{ shim, file: onPath, args: [script] }], nodeless: false });
+    assert.deepEqual(resolveCli('claude', { runtime: plain, env: { PATH: npm } }), { installs: [{ shim, file: process.execPath, args: [script] }], nodeless: false });
+    assert.deepEqual(resolveCli('claude', { runtime: app, env: { PATH: path.join(dir, 'bin') } }), { installs: [], nodeless: false }, 'not there at all');
     const beside = nodeIn(path.join(dir, 'npm'));
     assert.deepEqual(resolveShim(shim, text, without), { file: beside, args: [script] });
 

@@ -7,7 +7,7 @@ import { hostBuildId } from '../shared/build';
 import type { Runtime } from '../shared/own-node';
 import { readAppSettings, writeAppSettings } from './app-settings';
 import { claudeLoggedIn, codexLoggedIn, detectVersion, identify } from './cli/probe';
-import { findOnPath, installKey, needsNode, resolveChosen, resolveCli, type ResolvedCommand, type Where } from './cli/resolve';
+import { installKey, needsNode, resolveChosen, resolveCli, type ResolvedCommand, type Where } from './cli/resolve';
 import { olderHosts } from './host-client';
 import { Told, words, type Lang, type Words } from './words';
 
@@ -60,8 +60,8 @@ const spoken = ({ chosenError, needsNode: _, ...status }: Probed, lang: Lang): C
  * `where` is the PATH they are looked for on, and the runtime that asks.
  */
 async function probeCli(vendor: Vendor, chosen: string | null, where: Required<Where>): Promise<Probed> {
-  const onPath = resolveCli(vendor, where.env, where.runtime);
-  const found: Array<ResolvedCommand & { onPath: boolean }> = onPath.map((r) => ({ ...r, onPath: true }));
+  const onPath = resolveCli(vendor, where);
+  const found: Array<ResolvedCommand & { onPath: boolean }> = onPath.installs.map((r) => ({ ...r, onPath: true }));
   let selected: number | null = found.length ? 0 : null;
   let chosenError: Words | undefined;
   if (chosen) {
@@ -81,8 +81,7 @@ async function probeCli(vendor: Vendor, chosen: string | null, where: Required<W
   let loggedIn: boolean | null = null;
   const launched = selected === null ? undefined : installs[selected];
   if (launched) loggedIn = vendor === 'claude' ? await claudeLoggedIn(launched) : await codexLoggedIn(launched);
-  const nodeless = !found.length && findOnPath(vendor, where.env).some((hit) => needsNode(hit, where));
-  return { vendor, installs, selected, loggedIn, chosen, ...(chosenError ? { chosenError } : {}), ...(nodeless ? { needsNode: true } : {}) };
+  return { vendor, installs, selected, loggedIn, chosen, ...(chosenError ? { chosenError } : {}), ...(!found.length && onPath.nodeless ? { needsNode: true } : {}) };
 }
 
 /**

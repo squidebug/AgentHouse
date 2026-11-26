@@ -8,7 +8,7 @@ import { askSessions } from '../claude/sessions';
 import { claudeConfigDir } from '../claude/settings';
 import { AGENTS_JSON_SINCE, HOOK_SHELL_SINCE, SUBAGENT_STATUS_LINE_SINCE, versionAtLeast } from '../claude/versions';
 import { buildLaunch, LaunchError } from './cli/launch';
-import { scriptNode } from './cli/resolve';
+import { scriptCommand } from './cli/resolve';
 import { EnvService, INSTALL_COMMAND } from './doctor';
 import { ExternalSessions } from './external';
 import type { HostClient } from './host-client';
@@ -199,9 +199,9 @@ export class SessionManager extends EventEmitter {
     if (opts.vendor === 'fake') {
       if (!this.options.fakeAgentPath) throw new LaunchError(words('알 수 없는 CLI입니다.', 'Unknown CLI.'), 'INVALID_OPTION');
       // The test double is a script in a terminal, like a CLI npm installed as one: the node that runs those runs it.
-      const node = scriptNode(null);
-      if (!node) throw new LaunchError(words('가짜 에이전트를 실행할 node를 찾지 못했습니다.', 'No node was found to run the test double.'), 'ENV_CLI_MISSING', 409);
-      install = { file: node, args: [this.options.fakeAgentPath], version: null };
+      const fake = scriptCommand(this.options.fakeAgentPath);
+      if (!fake) throw new LaunchError(words('가짜 에이전트를 실행할 node를 찾지 못했습니다.', 'No node was found to run the test double.'), 'ENV_CLI_MISSING', 409);
+      install = { ...fake, version: null };
     } else {
       let status = await this.options.env.cli(opts.vendor);
       // The check is a minute old at most: a CLI installed, removed or moved since is looked for again.

@@ -67,6 +67,15 @@ export function scriptNode(beside: string | null, { env = process.env, runtime =
   return findOnPath('node', env).find((file) => path.basename(file).toLowerCase() === name) ?? null;
 }
 
+/**
+ * A script as a terminal starts it (one a shim leads to, the test double): on the node that runs
+ * scripts here, with `beside` as `scriptNode` takes it; null where there is none.
+ */
+export function scriptCommand(script: string, beside: string | null = null, where: Where = {}): Omit<ResolvedCommand, 'shim'> | null {
+  const node = scriptNode(beside, where);
+  return node ? { file: node, args: [script] } : null;
+}
+
 /** What a Windows .cmd shim of npm or pnpm starts: a program of its package, or a script for node to run. */
 function shimTarget(shim: string, shimText?: string): { exe: string } | { script: string } | null {
   const dir = path.dirname(shim);
@@ -79,16 +88,17 @@ function shimTarget(shim: string, shimText?: string): { exe: string } | { script
 }
 
 /**
- * Turns one PATH hit into something node-pty can spawn directly.
+ * What one PATH hit, or a file the user chose, is to a terminal: something node-pty can spawn
+ * directly, a script that no node here can run (`nodeless`), or nothing AgentHouse starts (null).
  * Windows npm shims (`foo.cmd`) end with a line such as
  *   "%dp0%\node_modules\pkg\bin\foo.exe"   %*
  * or, for packages whose bin is a script,
  *   "%_prog%"  "%dp0%\node_modules\pkg\bin\foo.js" %*
  * and pnpm's (global installs) with
  *   "%~dp0\node.exe"  "%~dp0\..\pkg\bin\foo.js" %*
- * A script is started with the node that runs scripts here (`scriptNode`); null where there is none.
+ * A script is started with the node that runs scripts here (`scriptCommand`).
  */
-export function resolveShim(candidate: string, shimText?: string, where: Where = {}): Omit<ResolvedCommand, 'shim'> | null {
+function readShim(candidate: string, shimText?: string, where: Where = {}): Omit<ResolvedCommand, 'shim'> | 'nodeless' | null {
   if (!isWindows) return { file: candidate, args: [] };
   const ext = path.extname(candidate).toLowerCase();
   if (ext === '.exe') return { file: candidate, args: [] };
@@ -97,16 +107,19 @@ export function resolveShim(candidate: string, shimText?: string, where: Where =
   const target = shimTarget(candidate, shimText);
   if (!target) return null;
   if ('exe' in target) return { file: target.exe, args: [] };
-  const node = scriptNode(path.dirname(candidate), where);
-  return node ? { file: node, args: [target.script] } : null;
+  return scriptCommand(target.script, path.dirname(candidate), where) ?? 'nodeless';
+}
+
+/** Turns one PATH hit into something node-pty can spawn directly; null when there is nothing to start (`needsNode` says whether for want of a node). */
+export function resolveShim(candidate: string, shimText?: string, where: Where = {}): Omit<ResolvedCommand, 'shim'> | null {
+  const read = readShim(candidate, shimText, where);
+  return read === 'nodeless' ? null : read;
 }
 
 /** Whether a file is a shim whose script nothing here can run: so only on the desktop app's Node, on a machine without a node. */
 export function needsNode(candidate: string, where: Where = {}): boolean {
-  if (!isWindows || path.extname(candidate).toLowerCase() !== '.cmd') return false;
   try {
-    const target = shimTarget(candidate);
-    return target !== null && 'script' in target && scriptNode(path.dirname(candidate), where) === null;
+    return readShim(candidate, undefined, where) === 'nodeless';
   } catch {
     return false;
   }
@@ -115,19 +128,24 @@ export function needsNode(candidate: string, where: Where = {}): boolean {
 /** What makes two installs one: the program and script they run. */
 export const installKey = (install: Pick<ResolvedCommand, 'file' | 'args'>) => [install.file, ...install.args].join('\0').toLowerCase();
 
-/** Distinct installs of `name` on the PATH of `env`; the first is the one the user's shell runs. */
-export function resolveCli(name: string, env: NodeJS.ProcessEnv = process.env, runtime: Runtime = process): ResolvedCommand[] {
+/**
+ * The installs of `name` on the PATH of `where`, each once; the first is the one the user's shell
+ * runs. `nodeless`: PATH has it as a script, too, that no node here can run.
+ */
+export function resolveCli(name: string, where: Where = {}): { installs: ResolvedCommand[]; nodeless: boolean } {
   const installs: ResolvedCommand[] = [];
   const seen = new Set<string>();
-  for (const hit of findOnPath(name, env)) {
-    const resolved = resolveShim(hit, undefined, { env, runtime });
-    if (!resolved) continue;
-    const key = installKey(resolved);
+  let nodeless = false;
+  for (const hit of findOnPath(name, where.env)) {
+    const read = readShim(hit, undefined, where);
+    if (read === 'nodeless') nodeless = true;
+    if (!read || read === 'nodeless') continue;
+    const key = installKey(read);
     if (seen.has(key)) continue;
     seen.add(key);
-    installs.push({ shim: hit, ...resolved });
+    installs.push({ shim: hit, ...read });
   }
-  return installs;
+  return { installs, nodeless };
 }
 
 /**
