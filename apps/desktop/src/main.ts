@@ -194,20 +194,28 @@ async function run(): Promise<void> {
   await connect();
 }
 
+/**
+ * The start failed. Nothing of the app can be counted on then: said in English, and the app ends.
+ * Left to itself Electron writes such an error where no one reads it and stays, with no window.
+ */
+function failed(error: unknown): void {
+  dialog.showErrorBox('AgentHouse', String((error as Error)?.stack ?? error));
+  app.exit(1);
+}
+
 // The relay or a server, started without what makes the exe a node: not someone opening the app.
 if (scriptRun(process.argv)) app.exit(0);
 else {
-  mkdirSync(stateDir, { recursive: true, mode: 0o700 });
-  app.setPath('userData', path.join(stateDir, 'desktop'));
-  // Windows names the sender of a notification by this, to the letter where no shortcut says otherwise.
-  app.setAppUserModelId('AgentHouse');
-  // One app per state folder: a second start brings the first one's window to the front.
-  if (!app.requestSingleInstanceLock()) app.quit();
-  else {
-    run().catch((error: unknown) => {
-      // Nothing of the app can be counted on here: said in English, and the app ends.
-      dialog.showErrorBox('AgentHouse', String((error as Error)?.stack ?? error));
-      app.exit(1);
-    });
+  try {
+    // The state folder may be one that cannot be made, or no place for the app's own files.
+    mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+    app.setPath('userData', path.join(stateDir, 'desktop'));
+    // Windows names the sender of a notification by this, to the letter where no shortcut says otherwise.
+    app.setAppUserModelId('AgentHouse');
+    // One app per state folder: a second start brings the first one's window to the front.
+    if (!app.requestSingleInstanceLock()) app.quit();
+    else run().catch(failed);
+  } catch (error) {
+    failed(error);
   }
 }
