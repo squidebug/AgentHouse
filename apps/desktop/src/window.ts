@@ -4,7 +4,7 @@
 // window was is kept for the next time.
 import { BrowserWindow, nativeTheme, screen, shell } from 'electron';
 import { readKept, writeKept } from './kept';
-import { externalUrl, LEAST, placement, sameOrigin } from './rules';
+import { externalUrl, LEAST, placement, readAgainIn, sameOrigin } from './rules';
 
 // What the page may ask the system for: to announce who waits, and to copy what is selected in a terminal.
 const PERMITTED = new Set<string>(['notifications', 'clipboard-sanitized-write']);
@@ -61,14 +61,21 @@ export function openWindow({ placeFile, icon, preload, origin }: WindowOptions):
   contents.on('will-navigate', stay);
   contents.on('will-redirect', stay);
   // A page whose process is gone (it crashed, or memory ran out) is blank, and the window has no key
-  // or menu that reads it again: it is read again here. Not more often than now and then, so that a
-  // page that dies as it loads is not read for ever.
-  let readAgain = 0;
+  // or menu that reads it again: it is read again here. One that dies again soon after waits for its
+  // turn (`readAgainIn`), so that a page that dies as it loads is not read without end; it is read
+  // then all the same, or the window would stay blank.
+  let readAt = 0;
+  let toRead: NodeJS.Timeout | undefined;
   contents.on('render-process-gone', (_event, { reason }) => {
-    if (reason === 'clean-exit' || win.isDestroyed() || Date.now() - readAgain < READ_AGAIN_AFTER_MS) return;
-    readAgain = Date.now();
-    contents.reload();
+    if (reason === 'clean-exit' || win.isDestroyed() || toRead) return;
+    toRead = setTimeout(() => {
+      toRead = undefined;
+      if (win.isDestroyed()) return;
+      readAt = Date.now();
+      contents.reload();
+    }, readAgainIn(Date.now(), readAt, READ_AGAIN_AFTER_MS));
   });
+  win.on('closed', () => clearTimeout(toRead));
   contents.session.setPermissionRequestHandler((_contents, permission, allow, details) => allow(PERMITTED.has(permission) && ours(details.requestingUrl)));
   contents.session.setPermissionCheckHandler((_contents, permission, requestingOrigin) => PERMITTED.has(permission) && ours(requestingOrigin));
 

@@ -419,6 +419,12 @@ try {
   const gone = await until(async () => (await shown()) !== 'workspace', 5000);
   const again = await until(async () => (await shown()) === 'workspace', 20_000);
   check(before === 'workspace' && Boolean(gone) && Boolean(again), 'a page whose process died is read again by the window, and is the workspace again', `before ${before}, then ${gone ? 'gone' : 'never gone'}, then ${await shown()}`);
+  // One that dies again at once is not read at once (a page that dies as it loads would be read without end), and is not left blank either: it is read once some time has passed.
+  const died = Date.now();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer());
+  const goneAgain = await until(async () => (await shown()) !== 'workspace', 5000);
+  const readLater = await until(async () => (await shown()) === 'workspace', 25_000);
+  check(Boolean(goneAgain) && Boolean(readLater), 'a page that dies again at once is read again too, after a while', `${goneAgain ? 'gone' : 'never gone'}, then ${await shown()} after ${Date.now() - died} ms`);
   await tray('모두 끝내기');
   // Ending the sessions takes a while, and the app is there for as long: its icon is not.
   const taken = await until(() => app.evaluate(() => globalThis.agenthouseCheck.tray.isDestroyed()).catch(() => false), 3000);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { badge, BADGE_SIZE, badgeText } from '../src/badge';
-import { announced, externalUrl, placement, sameOrigin, scriptRun, trayItems, waiting } from '../src/rules';
+import { announced, externalUrl, placement, readAgainIn, sameOrigin, scriptRun, trayItems, waiting } from '../src/rules';
 import { wordsFor } from '../src/words';
 
 test('what the web server prints first is taken only as an address of this machine with a login code', () => {
@@ -50,6 +50,14 @@ test('the window comes up where it was left, if a screen still shows that place'
   assert.deepEqual(placement({ x: 10, y: 10, width: 200, height: 100 }, screens), { x: 10, y: 10, width: 640, height: 480 });
   for (const bad of [null, 'x', { width: 'wide', height: 900 }, { width: Number.NaN, height: 900 }, { x: 1, y: 1 }]) assert.deepEqual(placement(bad, screens), { width: 1360, height: 900 }, JSON.stringify(bad));
   assert.deepEqual(placement({ x: '10', y: 10, width: 1000, height: 700 }, screens), { width: 1000, height: 700 }, 'a place that is no place is left out');
+});
+
+test('a page whose process died is read again at once, and one that dies again only once some time has passed since', () => {
+  const every = 10_000;
+  assert.equal(readAgainIn(50_000, 0, every), 0, 'the first time: at once');
+  assert.equal(readAgainIn(53_000, 50_000, every), 7000, 'three seconds after it was read again: it waits for the rest');
+  assert.equal(readAgainIn(60_000, 50_000, every), 0);
+  assert.equal(readAgainIn(95_000, 50_000, every), 0, 'long after: at once again');
 });
 
 test("how many sessions wait is read off the page's title", () => {
