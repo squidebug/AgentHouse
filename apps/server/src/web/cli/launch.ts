@@ -73,7 +73,10 @@ export const HOOK_EVENTS: readonly string[] = [...STATUS_EVENTS, 'SubagentStart'
 /** A shell Claude Code runs a hook or a status line command with. What is written for bash reads the same in sh. */
 export type CommandShell = 'bash' | 'powershell';
 
-/** The one it runs them with here: Git Bash on Windows (PowerShell when Git Bash is missing), sh elsewhere. */
+/**
+ * The one it runs them with here: Git Bash on Windows (PowerShell when Git Bash is missing), sh
+ * elsewhere. Whoever tells of that shell asks here, where the relay's command line is written for it.
+ */
 export function commandShell(): CommandShell {
   return process.platform === 'win32' && !gitBashPath() ? 'powershell' : 'bash';
 }
@@ -110,13 +113,15 @@ export interface RelayWhere {
  * The relay's command line. Claude runs hook and status line commands with
  * Git Bash on Windows (PowerShell when Git Bash is missing) and sh elsewhere.
  * A bare `node` with double-quoted paths reads the same in all of them, so a
- * node of the user's on PATH runs the relay, whatever runs this server. Only
- * without one is the server's own Node used, by its path:
- * - a node of the user's, quoted for bash and sh;
- * - the desktop app's, which is its exe told to be a node for this one command.
- *   Each shell says that its own way (PowerShell by setting the variable before
- *   the command and taking it away after), so the line is written for the one
- *   Claude runs it with, and says which where there are two (Windows).
+ * node of the user's on PATH runs the relay, whatever runs this server. Where
+ * there is none, or a path cannot stand between double quotes, the server's
+ * own Node runs it, by its path. Such a line is written for the one shell
+ * Claude runs it with, and says which where there are two (Windows):
+ * - each quotes a path its own way, and PowerShell takes a quoted path for a
+ *   command only after its call operator;
+ * - the desktop app's Node is its exe told to be a node for this one command,
+ *   which each says its own way too (PowerShell by setting the variable before
+ *   the command and taking it away after). A node of the user's needs none.
  */
 export function relayCommand(mode: 'hook' | 'status' | 'subagent', configPath: string, where: RelayWhere = {}): RelayCommand {
   const files = [relayPath(), configPath].map((p) => p.replace(/\\/g, '/'));
@@ -125,7 +130,6 @@ export function relayCommand(mode: 'hook' | 'status' | 'subagent', configPath: s
   const own = ownNode(where.runtime);
   const parts = [own.file, relayPath(), mode, configPath];
   const given = Object.entries(own.env);
-  if (!given.length) return { command: parts.map(QUOTED.bash).join(' ') };
   const shell = where.shell ?? commandShell();
   const named = process.platform === 'win32' ? { shell } : {};
   if (shell === 'bash') return { command: `${given.map(([name, value]) => `${name}=${value} `).join('')}${parts.map(QUOTED.bash).join(' ')}`, ...named };

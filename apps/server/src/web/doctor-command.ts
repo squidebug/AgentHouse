@@ -10,6 +10,7 @@ import { VENDOR_NAMES, type CliStatus, type EnvReport } from '@agenthouse/protoc
 import { gitBashPath } from '../claude/settings';
 import { AGENTS_JSON_SINCE, SUBAGENT_STATUS_LINE_SINCE, versionAtLeast } from '../claude/versions';
 import { hostBuildId } from '../shared/build';
+import { commandShell } from './cli/launch';
 import { findOnPath } from './cli/resolve';
 import { EnvService, INSTALL_COMMAND, LOGIN_COMMAND } from './doctor';
 import { hostSummary, olderHosts } from './host-client';
@@ -112,12 +113,11 @@ function claudeFeatureChecks(status: CliStatus): Check[] {
 }
 
 function hookCheck(report: EnvReport): Check {
-  const problem = report.messages.find((m) => ['ENV_CLAUDE_HOOKS_BLOCKED', 'ENV_CLAUDE_HOOKS_DISABLED', 'ENV_CLAUDE_NO_HOOK_SHELL'].includes(m.id));
+  const problem = report.messages.find((m) => ['ENV_CLAUDE_HOOKS_BLOCKED', 'ENV_CLAUDE_HOOKS_DISABLED'].includes(m.id));
   if (problem) return { level: 'warn', label: 'hook', detail: problem.text };
   if (process.platform !== 'win32') return { level: 'ok', label: 'hook', detail: 'sh' };
-  const bash = gitBashPath();
-  // Without Git Bash and without a node on PATH, only the desktop app's own Node gets here.
-  return { level: 'ok', label: 'hook', detail: bash ? `Git Bash · ${bash}` : findOnPath('node').length ? 'PowerShell · node' : 'PowerShell' };
+  // The shell Claude runs a hook with here: the one the relay's command line is written for.
+  return { level: 'ok', label: 'hook', detail: commandShell() === 'bash' ? `Git Bash · ${gitBashPath()}` : 'PowerShell' };
 }
 
 function windowsCheck(build: number | null): Check[] {

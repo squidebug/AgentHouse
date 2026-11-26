@@ -2,9 +2,9 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { VENDOR_NAMES, type CliInstall, type CliStatus, type EnvMessage, type EnvReport, type Vendor } from '@agenthouse/protocol';
-import { claudeHookBlocker, gitBashPath } from '../claude/settings';
+import { claudeHookBlocker } from '../claude/settings';
 import { hostBuildId } from '../shared/build';
-import { inElectron, type Runtime } from '../shared/own-node';
+import type { Runtime } from '../shared/own-node';
 import { readAppSettings, writeAppSettings } from './app-settings';
 import { claudeLoggedIn, codexLoggedIn, detectVersion, identify } from './cli/probe';
 import { findOnPath, installKey, needsNode, resolveChosen, resolveCli, type ResolvedCommand, type Where } from './cli/resolve';
@@ -85,23 +85,20 @@ async function probeCli(vendor: Vendor, chosen: string | null, where: Required<W
   return { vendor, installs, selected, loggedIn, chosen, ...(chosenError ? { chosenError } : {}), ...(nodeless ? { needsNode: true } : {}) };
 }
 
-/** What a look at the machine found: the facts of a report, and what decides its words about hooks. */
+/**
+ * Why Claude would not run AgentHouse's hooks (status, usage): a managed policy, or the user's own
+ * setting. Nothing else keeps them away: the relay has a command line for whichever shell Claude
+ * runs it with, on whichever Node (`relayCommand`).
+ */
+type HookBlocker = ReturnType<typeof claudeHookBlocker>;
+
+/** What a look at the machine found: the facts of a report, and what keeps Claude's hooks from running, if anything does. */
 interface Found {
   facts: Facts;
-  hooks: HookReach;
+  blocker: HookBlocker;
 }
 
-/** What decides whether Claude's hooks (status, usage) can reach AgentHouse. */
-interface HookReach {
-  blocker: 'managed' | 'user' | null;
-  /**
-   * Windows without Git Bash runs hooks in PowerShell. With no node on PATH either, a node of the
-   * user's has no command line for that shell; the desktop app's own Node writes one for it.
-   */
-  noShell: boolean;
-}
-
-function messagesFor(report: Facts, hooks: HookReach, lang: Lang): EnvMessage[] {
+function messagesFor(report: Facts, blocker: HookBlocker, lang: Lang): EnvMessage[] {
   const messages: EnvMessage[] = [];
   const say = (ko: string, en: string) => (lang === 'en' ? en : ko);
   const { claude, codex } = report.clis;
@@ -143,13 +140,10 @@ function messagesFor(report: Facts, hooks: HookReach, lang: Lang): EnvMessage[] 
     }
   }
   if (claude.installs.length) {
-    if (hooks.blocker === 'managed') {
+    if (blocker === 'managed') {
       messages.push({ id: 'ENV_CLAUDE_HOOKS_BLOCKED', level: 'warn', text: say('관리 정책이 hook을 막고 있어 Claude 상태와 사용량을 볼 수 없습니다. 터미널은 그대로 쓸 수 있습니다.', "A managed policy blocks hooks, so Claude's status and usage cannot be shown. The terminal works as it is.") });
-    } else if (hooks.blocker === 'user') {
+    } else if (blocker === 'user') {
       messages.push({ id: 'ENV_CLAUDE_HOOKS_DISABLED', level: 'warn', text: say('Claude 설정의 disableAllHooks 때문에 상태와 사용량을 볼 수 없습니다. 터미널은 그대로 쓸 수 있습니다.', "disableAllHooks in Claude's settings keeps its status and usage from being shown. The terminal works as it is.") });
-    }
-    if (hooks.noShell) {
-      messages.push({ id: 'ENV_CLAUDE_NO_HOOK_SHELL', level: 'warn', text: say('Git Bash가 없고 PATH에서 node를 찾지 못해 Claude 상태를 받을 수 없습니다.', "Without Git Bash, and with no node on PATH, Claude's status cannot be received.") });
     }
   }
   if (report.node.eol) {
@@ -216,9 +210,9 @@ export class EnvService {
 
   /** The report, in the language of whoever asks: a page says which it speaks, a terminal is told in Korean. */
   async report(refresh = false, lang: Lang = 'ko'): Promise<EnvReport> {
-    const { facts, hooks } = await this.found(refresh);
+    const { facts, blocker } = await this.found(refresh);
     const clis = { claude: spoken(facts.clis.claude, lang), codex: spoken(facts.clis.codex, lang) };
-    const messages = [...messagesFor(facts, hooks, lang), ...(this.host ? await hostMessages(this.host, lang) : [])];
+    const messages = [...messagesFor(facts, blocker, lang), ...(this.host ? await hostMessages(this.host, lang) : [])];
     return { ...facts, clis, messages };
   }
 
@@ -274,11 +268,7 @@ export class EnvService {
       defaultCwd: this.defaultCwd,
       clis: { claude, codex },
     };
-    const hooks: HookReach = {
-      blocker: claudeHookBlocker(),
-      noShell: process.platform === 'win32' && !inElectron(this.runtime) && !findOnPath('node').length && !gitBashPath(),
-    };
-    const found = { facts, hooks };
+    const found = { facts, blocker: claudeHookBlocker() };
     this.cached = { at: Date.now(), found };
     return found;
   }

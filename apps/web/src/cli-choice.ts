@@ -60,7 +60,6 @@ export function describeIssue(message: EnvMessage): { label: string; vendor: Ven
     NOT_LOGGED_IN: t.issue.loggedOut(cli),
     HOOKS_BLOCKED: t.issue.hooksBlocked,
     HOOKS_DISABLED: t.issue.hooksOff,
-    NO_HOOK_SHELL: t.issue.noHookShell,
     ENV_HOST_OUTDATED: t.issue.hostOutdated,
     ENV_HOST_OLDER_VERSION: t.issue.hostOlder,
   };

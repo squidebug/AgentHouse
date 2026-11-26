@@ -96,7 +96,6 @@ export const en: Strings = {
     loggedOut: (cli) => `${cli} login needed`,
     hooksBlocked: 'Hooks blocked · managed policy',
     hooksOff: 'Hooks off · disableAllHooks',
-    noHookShell: 'No shell to run hooks',
     hostOutdated: 'Session host runs older code',
     hostOlder: 'An older session host is running',
   },

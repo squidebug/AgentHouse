@@ -105,8 +105,23 @@ test("without one the desktop app's Node runs the relay itself: its exe, told to
     command: `$env:ELECTRON_RUN_AS_NODE='1'; & ${inPowerShell(appNode.execPath)} ${inPowerShell(relayPath())} 'status' ${inPowerShell(config)}; $env:ELECTRON_RUN_AS_NODE=$null`,
     ...told('powershell'),
   });
-  // A node of the user's that is not on PATH: by its path, quoted for bash and sh, as before.
-  assert.deepEqual(relayCommand('status', config, { nodeOnPath: false, shell: 'powershell' }), { command: `${inBash(process.execPath)} ${inBash(relayPath())} 'status' ${inBash(config)}` });
+});
+
+test("a node of the user's that the bare name does not find runs the relay by its path, in a line for the shell that reads it", () => {
+  const config = path.join(os.tmpdir(), "it's here", 'relay.json');
+  const told = (shell: 'bash' | 'powershell') => (isWindows ? { shell } : {});
+  const inBash = (file: string) => `'${slash(file).replace(/'/g, "'\\''")}'`;
+  const inPowerShell = (file: string) => `'${slash(file).replace(/'/g, "''")}'`;
+  // It is a node as it is: no variable to set. A line of quoted words is a command to bash and sh ...
+  assert.deepEqual(relayCommand('status', config, { nodeOnPath: false, shell: 'bash' }), {
+    command: `${inBash(process.execPath)} ${inBash(relayPath())} 'status' ${inBash(config)}`,
+    ...told('bash'),
+  });
+  // ... and to PowerShell only after its call operator: without it PowerShell reads no command there.
+  assert.deepEqual(relayCommand('status', config, { nodeOnPath: false, shell: 'powershell' }), {
+    command: `& ${inPowerShell(process.execPath)} ${inPowerShell(relayPath())} 'status' ${inPowerShell(config)}`,
+    ...told('powershell'),
+  });
 });
 
 test('the quotes PowerShell takes for its own are written so that it reads them as letters of a path', () => {
@@ -120,8 +135,15 @@ test('the quotes PowerShell takes for its own are written so that it reads them 
   assert.ok(line.includes(` 'hook' '${slash(config).replace(`a${single}b`, `a${twice}b`)}';`), line);
   assert.ok(relayCommand('hook', config, { nodeOnPath: false, runtime: appNode, shell: 'bash' }).command.endsWith(` 'hook' ${inBash(config)}`), 'in bash they are letters like any other');
   // The line that reads the same in every shell has its paths between double quotes: not a path with one of these.
+  // The node on PATH is then left aside for the one that runs the server, in a line for the shell that reads it.
   const other = path.join(os.tmpdir(), `a${double}b`, 'relay.json');
-  assert.deepEqual(relayCommand('hook', other, { nodeOnPath: true }), { command: `${inBash(process.execPath)} ${inBash(relayPath())} 'hook' ${inBash(other)}` });
+  const told = (shell: 'bash' | 'powershell') => (isWindows ? { shell } : {});
+  assert.deepEqual(relayCommand('hook', other, { nodeOnPath: true, shell: 'bash' }), { command: `${inBash(process.execPath)} ${inBash(relayPath())} 'hook' ${inBash(other)}`, ...told('bash') });
+  const inPowerShell = (file: string) => `'${slash(file).replace(/'/g, "''")}'`;
+  assert.deepEqual(relayCommand('hook', other, { nodeOnPath: true, shell: 'powershell' }), {
+    command: `& ${inPowerShell(process.execPath)} ${inPowerShell(relayPath())} 'hook' ${inPowerShell(other)}`,
+    ...told('powershell'),
+  });
 });
 
 test("the program PowerShell is to run is written so that its path is no pattern: [ ] and a backtick with a backtick before them", () => {

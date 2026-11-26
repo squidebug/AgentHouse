@@ -98,7 +98,6 @@ export const ko = {
     loggedOut: (cli: string) => `${cli} 로그인 필요`,
     hooksBlocked: 'hook 막힘 · 관리 정책',
     hooksOff: 'hook 꺼짐 · disableAllHooks',
-    noHookShell: 'hook 실행 셸 없음',
     hostOutdated: '세션 호스트가 이전 코드',
     hostOlder: '이전 버전 세션 호스트 실행 중',
   },

@@ -171,6 +171,35 @@ describe('hook relay', () => {
     assert.equal(after.stdout.trim(), '[]', 'what PowerShell starts after the relay does not have it');
   });
 
+  test("the command line for a node of the user's that the bare name does not find reads right in each shell too", { skip: !shell }, async () => {
+    // The same odd folder, and the program in it is what it is, a node: there is no variable to set.
+    const odd = path.join(dir, `a node's 폴더 $HOME (x86) ${String.fromCharCode(0x2018, 0x2019, 0x201a, 0x201b)} ]x[ ${'`'}y`);
+    await mkdir(odd, { recursive: true });
+    const program = path.join(odd, path.basename(process.execPath));
+    await copyFile(process.execPath, program);
+    const byPath: Runtime = { execPath: program, versions: { node: process.versions.node } };
+    const configPath = path.join(odd, 'relay.json');
+    await writeFile(configPath, JSON.stringify({ port, token: 'node-secret' }));
+    const through = (file: string, args: string[], input: string) =>
+      new Promise<number | null>((resolve) => {
+        const child = spawn(file, args, { stdio: ['pipe', 'ignore', 'ignore'] });
+        child.on('close', resolve);
+        child.stdin.end(input);
+      });
+    const arrived = (body: string) => received.some((r) => r.auth === 'Bearer node-secret' && r.body === body);
+
+    const event = JSON.stringify({ hook_event_name: 'Stop', session_id: 'node-bash' });
+    assert.equal(await through(shell!, ['-c', relayCommand('hook', configPath, { runtime: byPath, nodeOnPath: false, shell: 'bash' }).command], event), 0);
+    assert.ok(arrived(event), 'the event reached the host');
+
+    if (process.platform !== 'win32') return;
+    // Windows without Git Bash: PowerShell reads the line. One quoted for bash is no command to it.
+    const powershell = `${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
+    const other = JSON.stringify({ hook_event_name: 'Stop', session_id: 'node-powershell' });
+    assert.equal(await through(powershell, ['-NoProfile', '-NonInteractive', '-Command', relayCommand('hook', configPath, { runtime: byPath, nodeOnPath: false, shell: 'powershell' }).command], other), 0);
+    assert.ok(arrived(other), 'the event reached the host through PowerShell');
+  });
+
   test('without a status line of the user it prints nothing', async () => {
     const result = await runRelay('status', { port, token: 'secret' }, '{}');
     assert.deepEqual([result.code, result.stdout], [0, '']);
