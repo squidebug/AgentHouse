@@ -8,17 +8,23 @@ test('what the web server prints first is taken only as an address of this machi
   const line = JSON.stringify({ url: 'http://127.0.0.1:7357/?code=abcDEF_123-456789', port: 7357, key: 'k'.repeat(32) });
   assert.deepEqual(announced(line), { url: 'http://127.0.0.1:7357/?code=abcDEF_123-456789', origin: 'http://127.0.0.1:7357', port: 7357, key: 'k'.repeat(32), already: false });
   assert.equal(announced(JSON.stringify({ url: 'http://127.0.0.1:7357/?code=abcDEF_123-456789', port: 7357, key: 'k', already: true }))?.already, true, 'a server found running, not started');
-  for (const bad of [
-    'AgentHouse  http://127.0.0.1:7357/?code=x',
-    JSON.stringify({ url: 'http://evil.example/?code=abcDEF_123-456789', port: 7357, key: 'k' }),
-    JSON.stringify({ url: 'http://127.0.0.1:7358/?code=abcDEF_123-456789', port: 7357, key: 'k' }),
-    JSON.stringify({ url: 'file:///C:/Windows/System32/calc.exe', port: 7357, key: 'k' }),
-    JSON.stringify({ url: 'http://127.0.0.1:7357/', port: '7357', key: 'k' }),
-    JSON.stringify({ url: 'http://127.0.0.1:7357/', port: 7357 }),
-    'null',
-  ]) {
-    assert.equal(announced(bad), null, bad);
-  }
+  // Each line is wrong in one thing only, so that it is that thing which has it refused.
+  const address = 'http://127.0.0.1:7357/?code=abcDEF_123-456789';
+  const refused: Array<[why: string, line: string]> = [
+    ['not JSON', `AgentHouse  ${address}`],
+    ['JSON that is no object', 'null'],
+    ['another machine', JSON.stringify({ url: 'http://evil.example/?code=abcDEF_123-456789', port: 7357, key: 'k' })],
+    ['another port than the one it names', JSON.stringify({ url: 'http://127.0.0.1:7358/?code=abcDEF_123-456789', port: 7357, key: 'k' })],
+    ['no web address', JSON.stringify({ url: 'file:///C:/Windows/System32/calc.exe', port: 7357, key: 'k' })],
+    ['a port that is no number', JSON.stringify({ url: address, port: '7357', key: 'k' })],
+    ['no key', JSON.stringify({ url: address, port: 7357 })],
+    ['an empty key', JSON.stringify({ url: address, port: 7357, key: '' })],
+    ['no login code', JSON.stringify({ url: 'http://127.0.0.1:7357/', port: 7357, key: 'k' })],
+    ['a login code too short to be one', JSON.stringify({ url: 'http://127.0.0.1:7357/?code=abc', port: 7357, key: 'k' })],
+    ['a login code with a letter none has', JSON.stringify({ url: 'http://127.0.0.1:7357/?code=abcDEF_123-456789/..', port: 7357, key: 'k' })],
+    ['a page other than the first', JSON.stringify({ url: 'http://127.0.0.1:7357/open?code=abcDEF_123-456789', port: 7357, key: 'k' })],
+  ];
+  for (const [why, line] of refused) assert.equal(announced(line), null, why);
 });
 
 test('the window stays on the page of its server; only a web address goes to the system to open', () => {
