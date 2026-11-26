@@ -20,14 +20,11 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { serverRuntime } from './server-runtime.mjs';
 import { writePage } from './ui-page.mjs';
 import { writeOutsideSessions, writeSampleSession, writeUsageLog } from './ui-sample.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const main = path.join(root, 'apps/server/dist/main.js');
 const flag = (name) => {
   const i = process.argv.indexOf(name);
   return i === -1 ? null : process.argv[i + 1];
@@ -42,8 +39,9 @@ if (process.argv.includes('--packed')) {
   console.error('--packed is for the canary: a packed app has no fake agent to check the page with');
   process.exit(2);
 }
-// Which Node runs the servers. A word it does not know ends the check here, like the two above: before a folder is made.
+// Which Node runs the servers, and their script. A word it does not know ends the check here, like the two above: before a folder is made.
 const runtime = serverRuntime();
+const { main } = runtime;
 // What the page of screenshots calls each scene (the name of its files, without the mode).
 const SCENES = {
   'startup-first': '시작 화면 · 첫 실행',

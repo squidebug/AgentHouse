@@ -227,7 +227,7 @@ try {
   await page.getByRole('button', { name: 'desktop-check 열기' }).click();
   await page.locator('.xterm-screen').first().waitFor({ timeout: 10_000 });
   await until(async () => (await sessionNow(id))?.status.value === 'idle', 10_000);
-  let term = terminal(id);
+  const term = terminal(id);
 
   // Keys a browser keeps for itself. The terminal has the keyboard; the fake agent echoes what it is sent.
   await page.locator('.xterm-screen').first().click();

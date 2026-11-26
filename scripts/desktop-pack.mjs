@@ -69,7 +69,7 @@ const exe = path.join(out, `${NAME}.exe`);
 renameSync(path.join(out, path.basename(electronExe)), exe);
 
 const app = path.join(out, 'resources', 'app');
-const copy = (from, to, filter) => cpSync(path.join(root, from), path.join(app, to ?? from), { recursive: true, ...(filter ? { filter } : {}) });
+const copy = (from) => cpSync(path.join(root, from), path.join(app, from), { recursive: true });
 mkdirSync(app, { recursive: true });
 writeFileSync(path.join(app, 'package.json'), `${JSON.stringify({ name: 'agenthouse', productName: NAME, version, license: 'MIT', main: 'apps/desktop/dist/main.cjs' }, null, 2)}\n`);
 copy('LICENSE');

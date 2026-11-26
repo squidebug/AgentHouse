@@ -63,11 +63,11 @@ export interface TestServer extends AgentHouseServer {
 /**
  * A web server and a session host of its own, both in this process. close() ends both.
  * `claudeSessions` stands in for Claude Code's own list of sessions, and `cliPath` names the folders
- * a stand-in CLI is in; without them nothing is asked and no CLI is found (`noRealCli`). The commands
- * are what the server tells the user to run, or null as the desktop app has it, and `runtime` is the
- * Node its environment check takes it to run on, when that is to be the desktop app's.
+ * a stand-in CLI is in; without them nothing is asked and no CLI is found (`noRealCli`). `startCommand`
+ * is what the server tells a page that is not logged in to run, or null as the desktop app has it, and
+ * `runtime` is the Node its environment check takes it to run on, when that is to be the desktop app's.
  */
-export async function startServer(options: { claudeSessions?: () => Promise<unknown>; cliPath?: string; startCommand?: string | null; stopCommand?: string | null; runtime?: Runtime } = {}): Promise<TestServer> {
+export async function startServer(options: { claudeSessions?: () => Promise<unknown>; cliPath?: string; startCommand?: string | null; runtime?: Runtime } = {}): Promise<TestServer> {
   const stateDir = await tempStateDir();
   const host = await createSessionHost({ stateDir, idleExitMs: null });
   const client = await HostClient.connect({ stateDir, spawn: false });

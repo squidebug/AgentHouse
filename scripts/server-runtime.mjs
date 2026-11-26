@@ -14,7 +14,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
  * `file` runs `main`, the web server's script, once `env` is added to its
  * environment: Electron's exe is a node only while told to be one.
  */
-export function serverRuntime(argv = process.argv) {
+export function serverRuntime() {
+  const { argv } = process;
   const main = path.join(root, 'apps/server/dist/main.js');
   const packed = argv.indexOf('--packed');
   if (packed !== -1) {
