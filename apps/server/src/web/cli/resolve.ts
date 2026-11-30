@@ -121,7 +121,7 @@ function readShim(candidate: string, shimText?: string, where: Where = {}): Omit
   return scriptCommand(target.script, path.dirname(candidate), where) ?? 'nodeless';
 }
 
-/** Turns one PATH hit into something node-pty can spawn directly; null when there is nothing to start (`needsNode` says whether for want of a node). */
+/** A file, such as the one the user chose, as something node-pty can spawn directly; null when there is nothing to start (`needsNode` says whether for want of a node). */
 export function resolveShim(candidate: string, shimText?: string, where: Where = {}): Omit<ResolvedCommand, 'shim'> | null {
   const read = readShim(candidate, shimText, where);
   return read === 'nodeless' ? null : read;

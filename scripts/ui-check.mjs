@@ -90,7 +90,7 @@ const home = path.join(scratch, 'home');
 const config = path.join(scratch, 'claude');
 const work = path.join(scratch, 'work');
 mkdirSync(work, { recursive: true });
-const env ={ ...process.env, AGENTHOUSE_HOME: home, CLAUDE_CONFIG_DIR: config, ...runtime.env };
+const env = { ...process.env, AGENTHOUSE_HOME: home, CLAUDE_CONFIG_DIR: config, ...runtime.env };
 writeSampleSession({ home, config, cwd: work });
 // Plan usage for the top bar's chip and the usage screen: what its two windows stand at.
 const used = writeUsageLog({ home });

@@ -172,7 +172,7 @@ describe('hook relay', () => {
   });
 
   test("the command line for a node of the user's that the bare name does not find reads right in each shell too", { skip: !shell }, async () => {
-    // The same odd folder, and the program in it is what it is, a node: there is no variable to set.
+    // A folder as odd as the one above, and the program in it is what it is, a node: there is no variable to set.
     const odd = path.join(dir, `a node's 폴더 $HOME (x86) ${String.fromCharCode(0x2018, 0x2019, 0x201a, 0x201b)} ]x[ ${'`'}y`);
     await mkdir(odd, { recursive: true });
     const program = path.join(odd, path.basename(process.execPath));

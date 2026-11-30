@@ -15,7 +15,7 @@ test('what the web server prints first is taken only as an address of this machi
     ['JSON that is no object', 'null'],
     ['another machine', JSON.stringify({ url: 'http://evil.example/?code=abcDEF_123-456789', port: 7357, key: 'k' })],
     ['another port than the one it names', JSON.stringify({ url: 'http://127.0.0.1:7358/?code=abcDEF_123-456789', port: 7357, key: 'k' })],
-    ['no web address', JSON.stringify({ url: 'file:///C:/Windows/System32/calc.exe', port: 7357, key: 'k' })],
+    ['no web address', JSON.stringify({ url: 'file:///?code=abcDEF_123-456789', port: 7357, key: 'k' })],
     ['a port that is no number', JSON.stringify({ url: address, port: '7357', key: 'k' })],
     ['no key', JSON.stringify({ url: address, port: 7357 })],
     ['an empty key', JSON.stringify({ url: address, port: 7357, key: '' })],
