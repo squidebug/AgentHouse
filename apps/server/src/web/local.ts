@@ -19,7 +19,10 @@ export interface Answer {
 /**
  * What the web server on a port answers to a request that presents its key.
  * Whatever listens there is the port of a record that may be old, so this
- * settles always: an answer that begins and then stops, or is cut, is no answer.
+ * waits for nothing that has fallen silent: an answer that does not begin, or
+ * begins and then stops or is cut, is no answer. One that keeps coming and
+ * does not end is still waited for, as long as it comes (the web server sends
+ * none such, and there is no limit on how long or how much).
  * Without `body` the status is told as soon as the answer begins.
  */
 export function askLocal(port: number, key: string, route: string, { method = 'GET', body = true }: { method?: 'GET' | 'POST'; body?: boolean } = {}): Promise<Answer> {
