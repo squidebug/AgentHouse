@@ -124,6 +124,23 @@ test("a node of the user's that the bare name does not find runs the relay by it
   });
 });
 
+test('a node that PATH has only as a .cmd is not what the bare name runs in every shell: the relay runs by the path of the node that runs the server', { skip: !isWindows }, async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'agenthouse-node-cmd-'));
+  const previous = process.env.PATH;
+  try {
+    // A version manager's shim. cmd and PowerShell run it for `node`; Git Bash, which Claude runs a hook with, finds no `node` there.
+    await writeFile(path.join(dir, 'node.cmd'), `@"${process.execPath}" %*\r\n`);
+    process.env.PATH = dir;
+    const config = path.join(os.tmpdir(), 'run', 'relay.json');
+    const inBash = (file: string) => `'${slash(file).replace(/'/g, "'\\''")}'`;
+    assert.deepEqual(relayCommand('hook', config, { shell: 'bash' }), { command: `${inBash(process.execPath)} ${inBash(relayPath())} 'hook' ${inBash(config)}`, shell: 'bash' });
+  } finally {
+    if (previous === undefined) delete process.env.PATH;
+    else process.env.PATH = previous;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('the quotes PowerShell takes for its own are written so that it reads them as letters of a path', () => {
   // The typographic single quotes end a string between single quotes there, as ' does, and the double ones a string between double quotes.
   const single = String.fromCharCode(0x2018, 0x2019, 0x201a, 0x201b);

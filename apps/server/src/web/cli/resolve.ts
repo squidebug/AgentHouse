@@ -50,21 +50,32 @@ export interface Where {
   runtime?: Runtime;
 }
 
+// A node as a program, by the name of its file.
+const NODE = isWindows ? 'node.exe' : 'node';
+
+/**
+ * The first node on the PATH of `env` that is a program, which is what the bare
+ * name `node` runs in every shell and what a terminal can start. On Windows a
+ * version manager may put a `node.cmd` there instead: cmd and PowerShell run it
+ * for `node`, Git Bash does not find it under that name. Null without one.
+ */
+export function nodeProgram(env: NodeJS.ProcessEnv = process.env): string | null {
+  return findOnPath('node', env).find((file) => path.basename(file).toLowerCase() === NODE) ?? null;
+}
+
 /**
  * The node that runs a script of the user's: a CLI npm or pnpm installed as
  * one. A node of the user's runs it itself. The desktop app's own Node cannot:
  * its exe is no terminal program (nothing it prints reaches a PTY), and what
  * makes it run as node would pass on to all the CLI starts. There it is what
  * the shim's own lines say: the node beside the shim (`beside`, its folder),
- * else the first on PATH; null without either.
+ * else the first program on PATH (`nodeProgram`); null without either.
  */
 export function scriptNode(beside: string | null, { env = process.env, runtime = process }: Where = {}): string | null {
   if (!inElectron(runtime)) return runtime.execPath;
-  const name = isWindows ? 'node.exe' : 'node';
-  const own = beside ? path.join(beside, name) : null;
+  const own = beside ? path.join(beside, NODE) : null;
   if (own && isExecutableFile(own)) return own;
-  // On Windows a program: a `node.cmd` of a version manager is for a shell to run.
-  return findOnPath('node', env).find((file) => path.basename(file).toLowerCase() === name) ?? null;
+  return nodeProgram(env);
 }
 
 /**

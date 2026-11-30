@@ -15,7 +15,7 @@ import { STATUS_EVENTS } from '../../claude/status';
 import { gitBashPath, userStatusLine } from '../../claude/settings';
 import { ownNode, type Runtime } from '../../shared/own-node';
 import { Told, words, type Words } from '../words';
-import { findOnPath } from './resolve';
+import { nodeProgram } from './resolve';
 
 export class LaunchError extends Told {
   constructor(
@@ -104,7 +104,7 @@ export interface RelayCommand {
 export interface RelayWhere {
   /** The Node that runs this server. */
   runtime?: Runtime;
-  /** Whether the bare name `node` finds one. */
+  /** Whether the bare name `node` finds one in every shell: PATH has a node that is a program (`nodeProgram`). */
   nodeOnPath?: boolean;
   shell?: CommandShell;
 }
@@ -113,7 +113,8 @@ export interface RelayWhere {
  * The relay's command line. Claude runs hook and status line commands with
  * Git Bash on Windows (PowerShell when Git Bash is missing) and sh elsewhere.
  * A bare `node` with double-quoted paths reads the same in all of them, so a
- * node of the user's on PATH runs the relay, whatever runs this server. Where
+ * node of the user's on PATH runs the relay, whatever runs this server: one
+ * that is a program, since Git Bash runs no `node.cmd` for that name. Where
  * there is none, or a path cannot stand between double quotes, the server's
  * own Node runs it, by its path. Such a line is written for the one shell
  * Claude runs it with, and says which where there are two (Windows):
@@ -125,7 +126,7 @@ export interface RelayWhere {
  */
 export function relayCommand(mode: 'hook' | 'status' | 'subagent', configPath: string, where: RelayWhere = {}): RelayCommand {
   const files = [relayPath(), configPath].map((p) => p.replace(/\\/g, '/'));
-  const nodeOnPath = where.nodeOnPath ?? findOnPath('node').length > 0;
+  const nodeOnPath = where.nodeOnPath ?? nodeProgram() !== null;
   if (nodeOnPath && files.every((p) => !NOT_BETWEEN_DOUBLE_QUOTES.test(p))) return { command: `node "${files[0]}" ${mode} "${files[1]}"` };
   const own = ownNode(where.runtime);
   const parts = [own.file, relayPath(), mode, configPath];

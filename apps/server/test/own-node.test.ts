@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { childEnv, envWithout } from '../src/shared/child-env';
 import { inElectron, ownNode, RUN_AS_NODE, type Runtime } from '../src/shared/own-node';
-import { needsNode, resolveCli, resolveShim, scriptCommand, scriptNode } from '../src/web/cli/resolve';
+import { needsNode, nodeProgram, resolveCli, resolveShim, scriptCommand, scriptNode } from '../src/web/cli/resolve';
 import { EnvService } from '../src/web/doctor';
 import { cliChecks } from '../src/web/doctor-command';
 import { installFakeClaude, login, request, startServer } from './helpers';
@@ -60,6 +60,17 @@ test("a script of the user's runs on a node of the user's, never on the app's ow
     assert.deepEqual(scriptCommand(script, null, { runtime: app, env }), { file: onPath, args: [script] });
     assert.deepEqual(scriptCommand(script, null, { runtime: plain, env: { PATH: '' } }), { file: process.execPath, args: [script] });
     assert.equal(scriptCommand(script, null, { runtime: app, env: { PATH: '' } }), null);
+    // The node the bare name runs in every shell, which is what the relay's bare line counts on: a program on PATH.
+    assert.equal(nodeProgram(env), onPath);
+    assert.equal(nodeProgram({ PATH: '' }), null);
+    if (isWindows) {
+      // A version manager's shim is run for `node` by cmd and PowerShell; Git Bash finds no `node` in its folder.
+      const shims = path.join(root, 'shims');
+      mkdirSync(shims);
+      writeFileSync(path.join(shims, 'node.cmd'), '@echo off\r\n');
+      assert.equal(nodeProgram({ PATH: shims }), null, 'a node.cmd is no program');
+      assert.equal(nodeProgram({ PATH: [shims, path.join(root, 'bin')].join(path.delimiter) }), onPath, 'the program further along PATH is the one');
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
