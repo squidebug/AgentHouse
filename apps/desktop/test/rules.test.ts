@@ -64,6 +64,7 @@ test('a page whose process died is read again at once, and one that dies again o
   assert.equal(readAgainIn(53_000, 50_000, every), 7000, 'three seconds after it was read again: it waits for the rest');
   assert.equal(readAgainIn(60_000, 50_000, every), 0);
   assert.equal(readAgainIn(95_000, 50_000, every), 0, 'long after: at once again');
+  assert.equal(readAgainIn(40_000, 50_000, every), every, 'the clock was set back since: never longer than the whole of that time');
 });
 
 test("how many sessions wait is read off the page's title", () => {

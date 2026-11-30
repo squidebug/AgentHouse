@@ -107,10 +107,11 @@ export function placement(saved: unknown, screens: readonly Bounds[]): Placement
  * How long a page whose process died waits before it is read again: not at all
  * when it was last read `every` ms ago or longer (or never), else for the rest
  * of that time. A page that dies as it loads is so read now and then, not
- * without end, and none stays unread.
+ * without end, and none stays unread. Never longer than `every`: the times are
+ * the clock's, which may have been set back since the page was read.
  */
 export function readAgainIn(now: number, lastRead: number, every: number): number {
-  return Math.max(0, lastRead + every - now);
+  return Math.min(every, Math.max(0, lastRead + every - now));
 }
 
 /** How many sessions wait for the user, as the page says it at the head of its title: `(2) AgentHouse`. */
