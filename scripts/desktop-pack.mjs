@@ -37,8 +37,9 @@ if (flag !== -1 && !process.argv[flag + 1]) {
 }
 // The app's own folder, which is made anew: not a folder the app is put into.
 const out = flag === -1 ? path.join(desktop, 'out', `${NAME}-win32-${process.arch}`) : path.resolve(process.argv[flag + 1]);
-// The first file this script puts into that folder. It says the folder is the script's to make anew,
-// also when a run did not get to its end (stopped while Electron was copied, a rename that failed).
+// The first file this script puts into that folder, and the one it leaves there when it removes the
+// rest. It says the folder is the script's to make anew, also when a run did not get to its end
+// (stopped while what was there was removed, while Electron was copied, at a rename that failed).
 const MARK = '.agenthouse-pack';
 // So what is there goes, and only this is taken for the app's folder: none yet, an empty one, one this
 // script made or began to make, or an app packed before there was a mark (its exe, and what names its main script).
@@ -59,9 +60,15 @@ if (missing.length) {
 
 // Electron as its package has it (downloaded the first time the package is asked for its path).
 const electronExe = desktopRequire('electron');
-rmSync(out, { recursive: true, force: true });
+// The mark is there before anything goes, and stays: what was in the folder is removed around it.
+// Removed whole, the folder would lose its mark first (the first of its names), and a removal that
+// then stopped (a file in use, a terminal standing in one of its folders) would leave what the next
+// run takes for someone else's. A file held for a moment is tried again.
 mkdirSync(out, { recursive: true });
 writeFileSync(path.join(out, MARK), 'Made by scripts/desktop-pack.mjs, which makes this folder anew each time it runs.\n');
+for (const name of readdirSync(out)) {
+  if (name !== MARK) rmSync(path.join(out, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
 cpSync(path.dirname(electronExe), out, { recursive: true });
 // Electron's own sample app: with no app beside it, the exe would open that.
 rmSync(path.join(out, 'resources', 'default_app.asar'), { force: true });
