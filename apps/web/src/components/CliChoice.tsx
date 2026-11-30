@@ -2,7 +2,7 @@ import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormCon
 import { useEffect, useState, type ReactNode } from 'react';
 import type { CliStatus, EnvReport, Vendor } from '@agenthouse/protocol';
 import { api } from '../api/client';
-import { chosenPath, CUSTOM, firstOnPath, initialChoice, SHELL } from '../cli-choice';
+import { chosenPath, CUSTOM, firstOnPath, initialChoice, missingLabel, SHELL } from '../cli-choice';
 import { t } from '../strings';
 import { FONT_MONO } from '../theme/theme';
 import { v } from '../theme/tokens';
@@ -17,7 +17,7 @@ export function CliRows({ env, onChange }: { env: EnvReport; onChange: (vendor: 
       {VENDORS.map((vendor) => {
         const status = env.clis[vendor];
         const install = status.selected === null ? undefined : status.installs[status.selected];
-        const state = status.chosenError ? t.chosenUnusable : install ? [install.version ?? '?', status.chosen ? t.chosen : null].filter(Boolean).join(' · ') : t.notInstalled;
+        const state = status.chosenError ? t.chosenUnusable : install ? [install.version ?? '?', status.chosen ? t.chosen : null].filter(Boolean).join(' · ') : missingLabel(env, vendor);
         const file = status.chosenError ? status.chosen : install?.shim;
         return (
           // One line: the CLI, what runs of it, and the file at the end of the space left (its start cut when long).

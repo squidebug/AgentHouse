@@ -24,6 +24,7 @@ import {
   type Vendor,
 } from '@agenthouse/protocol';
 import { api, RequestError } from '../api/client';
+import { missingLabel } from '../cli-choice';
 import { t } from '../strings';
 import { v } from '../theme/tokens';
 import { CopyCommand } from './CopyCommand';
@@ -136,7 +137,7 @@ export function LaunchDialog({ open, env, folders, mode, onClose, onLaunched }: 
             return (
               <ToggleButton key={id} value={id} sx={{ flexDirection: 'column', gap: 0.25, py: 1, textTransform: 'none' }}>
                 <span style={{ fontWeight: 500 }}>{t.vendorName[id]}</span>
-                <span style={{ fontSize: 12, color: v.on2 }}>{status?.chosenError ? t.chosenUnusable : selected ? (selected.version ?? '') : env ? t.notInstalled : ''}</span>
+                <span style={{ fontSize: 12, color: v.on2 }}>{status?.chosenError ? t.chosenUnusable : selected ? (selected.version ?? '') : env ? missingLabel(env, id) : ''}</span>
               </ToggleButton>
             );
           })}

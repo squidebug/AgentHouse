@@ -75,6 +75,15 @@ export function outsidePath(name: string, folders = usualFolders()): string[] {
   return findOnPath(name, { ...process.env, PATH: folders.join(path.delimiter) }).filter((file) => !onPath.has(path.dirname(file).toLowerCase()));
 }
 
+/**
+ * With neither CLI nothing runs. Said when the environment check says it, and with the command it
+ * gives: it knows whether installing is what helps (not where a CLI is there and cannot start).
+ */
+export function noCliCheck(messages: readonly EnvMessage[]): Check[] {
+  const none = messages.find((message) => message.id === 'ENV_NO_CLI');
+  return none ? [{ level: 'error', label: 'CLI', detail: none.text, ...(none.command ? { command: none.command } : {}) }] : [];
+}
+
 /** What is said of one CLI. `messages`: what the environment check said, which alone knows why a CLI that is there cannot start. */
 export function cliChecks(status: CliStatus, other: CliStatus, messages: readonly EnvMessage[] = []): Check[] {
   const name = VENDOR_NAMES[status.vendor];
@@ -178,9 +187,7 @@ export async function runChecks(options: DoctorOptions): Promise<Check[]> {
   checks.push(nodePtyCheck(options.installCommand));
   checks.push(...windowsCheck(report.windowsBuild));
 
-  if (!claude.installs.length && !codex.installs.length) {
-    checks.push({ level: 'error', label: 'CLI', detail: 'Claude Code 또는 Codex CLI가 필요합니다', command: INSTALL_COMMAND.claude });
-  }
+  checks.push(...noCliCheck(report.messages));
   for (const [status, other] of [
     [claude, codex],
     [codex, claude],

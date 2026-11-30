@@ -7,7 +7,7 @@ import { childEnv, envWithout } from '../src/shared/child-env';
 import { inElectron, ownNode, RUN_AS_NODE, type Runtime } from '../src/shared/own-node';
 import { needsNode, nodeProgram, resolveCli, resolveShim, scriptCommand, scriptNode } from '../src/web/cli/resolve';
 import { EnvService } from '../src/web/doctor';
-import { cliChecks } from '../src/web/doctor-command';
+import { cliChecks, noCliCheck } from '../src/web/doctor-command';
 import { installFakeClaude, login, request, startServer } from './helpers';
 
 const isWindows = process.platform === 'win32';
@@ -141,6 +141,15 @@ test('the environment check says so when a CLI is a script and no node is there 
     assert.ok(!report.messages.some((m) => m.id === 'ENV_CODEX_NEEDS_NODE'), 'only of the CLI it is true of');
     // The doctor in the terminal says the same of it, not that it is missing with a command to install it.
     assert.deepEqual(cliChecks(report.clis.claude, report.clis.codex, report.messages), [{ level: 'warn', label: 'Claude Code', detail: said?.text }]);
+    // With no other CLI nothing can start, and that is said too: without the command that installs what is installed.
+    const nothing = report.messages.find((m) => m.id === 'ENV_NO_CLI');
+    assert.deepEqual([nothing?.level, nothing?.command], ['error', undefined], JSON.stringify(nothing));
+    assert.deepEqual(noCliCheck(report.messages), [{ level: 'error', label: 'CLI', detail: nothing?.text }]);
+    // Where no CLI is there at all, the command is what helps, in the page and in the terminal.
+    const bare = await new EnvService(dir, undefined, undefined, path.join(dir, 'empty'), app).report(true);
+    assert.equal(bare.messages.find((m) => m.id === 'ENV_NO_CLI')?.command, 'npm i -g @anthropic-ai/claude-code');
+    assert.deepEqual(noCliCheck(bare.messages), [{ level: 'error', label: 'CLI', detail: nothing?.text, command: 'npm i -g @anthropic-ai/claude-code' }]);
+    assert.deepEqual(noCliCheck(report.messages.filter((m) => m.id !== 'ENV_NO_CLI')), [], 'said only when the environment check says it');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -110,7 +110,9 @@ function messagesFor(report: Facts, blocker: HookBlocker, lang: Lang): EnvMessag
   const { claude, codex } = report.clis;
 
   if (!claude.installs.length && !codex.installs.length) {
-    messages.push({ id: 'ENV_NO_CLI', level: 'error', text: say('Claude Code 또는 Codex CLI가 필요합니다.', 'Claude Code or the Codex CLI is needed.'), command: INSTALL_COMMAND.claude });
+    // The command installs a CLI. It is not what helps where one is installed, as a script that no node here can run.
+    const installed = claude.needsNode || codex.needsNode;
+    messages.push({ id: 'ENV_NO_CLI', level: 'error', text: say('Claude Code 또는 Codex CLI가 필요합니다.', 'Claude Code or the Codex CLI is needed.'), ...(installed ? {} : { command: INSTALL_COMMAND.claude }) });
   }
   for (const status of [claude, codex]) {
     const name = VENDOR_NAMES[status.vendor];

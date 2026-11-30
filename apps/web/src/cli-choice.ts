@@ -28,6 +28,14 @@ export function firstOnPath(status: CliStatus): number {
   return status.installs.findIndex((install) => install.onPath);
 }
 
+/**
+ * What a CLI's row says when none of it can start: that it is not installed, or that it is, as a
+ * script with no node to run it. The environment check knows which, and says the second in a message.
+ */
+export function missingLabel(env: EnvReport, vendor: Vendor): string {
+  return env.messages.some((message) => message.id === `ENV_${vendor.toUpperCase()}_NEEDS_NODE`) ? t.needsNode : t.notInstalled;
+}
+
 /** What the start screen lists: errors and warnings. Notes (no Codex, an old Node) stay in the environment check. */
 export function startupIssues(env: EnvReport): EnvMessage[] {
   return env.messages.filter((message) => message.level !== 'info');

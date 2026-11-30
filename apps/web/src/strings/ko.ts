@@ -117,6 +117,7 @@ export const ko = {
   permissionMode: '권한 모드',
   default: '기본값',
   notInstalled: '설치 필요',
+  needsNode: 'node 필요',
   noIssues: '문제 없음',
   sentTo: (n: number) => `${n}개 세션에 보냄`,
   delegatedTo: (n: number) => `${n}개 세션에 위임`,

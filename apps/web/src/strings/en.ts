@@ -115,6 +115,7 @@ export const en: Strings = {
   permissionMode: 'Permission mode',
   default: 'Default',
   notInstalled: 'Not installed',
+  needsNode: 'Needs node',
   noIssues: 'No issues',
   sentTo: (n) => `Sent to ${many(n, 'session')}`,
   delegatedTo: (n) => `Delegated to ${many(n, 'session')}`,
