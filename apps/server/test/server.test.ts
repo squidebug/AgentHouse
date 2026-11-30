@@ -316,7 +316,8 @@ describe('staying up', () => {
     });
     await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve));
     const { port } = other.address() as { port: number };
-    const within = <T>(asked: Promise<T>, ms: number) => Promise.race([asked, sleep(ms).then(() => 'still asking' as const)]);
+    // The timer that gives up is no reason for this file's process to stay once the answer has come.
+    const within = <T>(asked: Promise<T>, ms: number) => Promise.race([asked, new Promise<'still asking'>((resolve) => setTimeout(() => resolve('still asking'), ms).unref())]);
     try {
       writeFileSync(webServerFile(dir), JSON.stringify({ pid: process.ppid, port, url: `http://127.0.0.1:${port}/`, key: 'a-key' }));
       assert.equal(await within(runningWebServer(dir), 8000), null, 'an answer that stops midway: given up when nothing more comes');
