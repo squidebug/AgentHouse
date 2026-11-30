@@ -464,13 +464,14 @@ try {
   }, 20_000);
   if (back) reopened = back.pid;
   check(lost === 0 && Boolean(back), 'a start that came while everything was ending is not lost: the app opens again once that is done', `that start ended with ${lost}; ${back ? `a web server on port ${back.port}` : 'no app came up'}`);
-  // Read here, at the end: every run of the app above adds to them, the last ones as the first.
-  check(errors.length === 0, 'no errors in the page, in any run of the app', errors.slice(0, 3).join(' | '));
 } catch (error) {
   check(false, 'the check ran to the end', String(error?.message ?? error).split('\n')[0]);
   const line = error?.stack?.split('\n').find((frame) => frame.includes('desktop-check.mjs'));
   if (line) console.log(`INFO  ${line.trim()}`);
 } finally {
+  // Read here, after everything: every run of the app above adds to them, the last ones as the first.
+  // Also when the check stopped on the way: what a page logged until then may be why it stopped.
+  check(errors.length === 0, 'no errors in the page, in any run of the app', errors.slice(0, 3).join(' | '));
   await app?.close().catch(() => {});
   if (reopened) endAppOf(reopened);
   try {
