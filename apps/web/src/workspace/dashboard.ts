@@ -88,13 +88,38 @@ export function runningIn(session: Pick<SessionInfo, 'state' | 'agents' | 'tasks
   return [...session.schedules.map((job): Running => ({ kind: 'schedule', job })), ...agents, ...session.tasks.filter(isTaskRunning).map((task): Running => ({ kind: 'task', task }))];
 }
 
-/** How long something has been as it is, to the minute: 1분 미만, 12분, 1시간 4분, 2일 3시간. */
-export function span(ms: number): string {
+/**
+ * How long something has been as it is, as amounts with their units, to the
+ * minute: 12 분; 1 시간, 4 분; 2 일, 3 시간. Under a minute it is `<1` of them.
+ */
+export function figure(ms: number): Array<[amount: string, unit: string]> {
   const minutes = Math.floor(Math.max(0, ms) / 60_000);
   const { day, hour, minute } = t.unit;
-  if (minutes < 1) return t.underMinute;
-  if (minutes < 60) return `${minutes}${minute}`;
+  if (minutes < 1) return [['<1', minute]];
+  if (minutes < 60) return [[String(minutes), minute]];
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return minutes % 60 ? `${hours}${hour} ${minutes % 60}${minute}` : `${hours}${hour}`;
-  return hours % 24 ? `${Math.floor(hours / 24)}${day} ${hours % 24}${hour}` : `${Math.floor(hours / 24)}${day}`;
+  const days = Math.floor(hours / 24);
+  if (hours < 24) return [[String(hours), hour], ...(minutes % 60 ? [[String(minutes % 60), minute] as [string, string]] : [])];
+  return [[String(days), day], ...(hours % 24 ? [[String(hours % 24), hour] as [string, string]] : [])];
+}
+
+/** The same in words: 1분 미만, 12분, 1시간 4분, 2일 3시간. */
+export function span(ms: number): string {
+  if (ms < 60_000) return t.underMinute;
+  return figure(ms).map(([amount, unit]) => `${amount}${unit}`).join(' ');
+}
+
+/** How a card says its session's state: someone waits, something went wrong, something runs, or it rests. */
+export type Tone = 'asking' | 'failed' | 'working' | 'quiet';
+
+/**
+ * The card speaks for the whole session: at work while its sub-agents are,
+ * though its own conversation is idle; what went wrong shows until the next turn.
+ */
+export function toneOf(session: Pick<SessionInfo, 'state' | 'status' | 'agents'>): Tone {
+  if (session.state === 'exited') return 'quiet';
+  if (session.status.value === 'idle' && agentsAtWork(session)) return 'working';
+  if (isAsking(session.status.value)) return 'asking';
+  if (session.status.error) return 'failed';
+  return session.status.value === 'working' ? 'working' : 'quiet';
 }

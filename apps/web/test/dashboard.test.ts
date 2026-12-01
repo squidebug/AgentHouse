@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AgentInfo, BackgroundTask, ScheduledPrompt, SessionInfo, StatusValue } from '@agenthouse/protocol';
-import { agentsAtWork, board, loadScreen, runningIn, saveScreen, SHOWN_RUNNING, span, standingOf } from '../src/workspace/dashboard';
+import { agentsAtWork, board, figure, loadScreen, runningIn, saveScreen, SHOWN_RUNNING, span, standingOf, toneOf } from '../src/workspace/dashboard';
 
 const agent = (id: string, extra: Partial<AgentInfo> = {}) => ({ id, parentId: null, state: 'running', asking: false, startedAt: 0, ...extra }) as unknown as AgentInfo;
 const task = (id: string, state: BackgroundTask['state'] = 'running') => ({ id, state }) as unknown as BackgroundTask;
@@ -72,6 +72,29 @@ test('how long something has been as it is, to the minute', () => {
     [0, 59_999, minute, 59 * minute, 60 * minute, 64 * minute, 24 * 60 * minute, 27 * 60 * minute, -5].map(span),
     ['1분 미만', '1분 미만', '1분', '59분', '1시간', '1시간 4분', '1일', '1일 3시간', '1분 미만'],
   );
+});
+
+test('the same as amounts with their units, for where the number leads', () => {
+  const minute = 60_000;
+  assert.deepEqual([0, 59_999, -5].map(figure), [[['<1', '분']], [['<1', '분']], [['<1', '분']]], 'under a minute: less than one of them');
+  assert.deepEqual(figure(12 * minute), [['12', '분']]);
+  assert.deepEqual(figure(60 * minute), [['1', '시간']]);
+  assert.deepEqual(figure(64 * minute), [['1', '시간'], ['4', '분']]);
+  assert.deepEqual(figure(24 * 60 * minute), [['1', '일']]);
+  assert.deepEqual(figure(27 * 60 * minute + 59 * minute), [['1', '일'], ['3', '시간']], 'days and hours: the minutes are left out');
+});
+
+test('how a card says its state: who waits, what went wrong, what runs, what rests', () => {
+  const failed = { value: 'idle', reason: 'rate_limit', tool: null, error: true, at: 1 } as const;
+  assert.equal(toneOf(session('a', 'awaiting_permission')), 'asking');
+  assert.equal(toneOf(session('a', 'awaiting_input', { schedules: [job('j')] })), 'asking');
+  assert.equal(toneOf(session('a', 'working')), 'working');
+  assert.equal(toneOf(session('a', 'idle', { agents: [agent('x')] })), 'working', 'idle itself while its sub-agents work: at work');
+  assert.equal(toneOf(session('a', 'idle', { status: failed })), 'failed');
+  assert.equal(toneOf(session('a', 'idle', { status: failed, agents: [agent('x')] })), 'working', 'its sub-agents work on after a turn that failed: that is what shows');
+  for (const value of ['idle', 'starting', 'unobserved'] as const) assert.equal(toneOf(session('a', value)), 'quiet');
+  assert.equal(toneOf(session('a', 'idle', { schedules: [job('j')], tasks: [task('t')] })), 'quiet', 'between the runs of a loop, and with a command left running, it rests');
+  assert.equal(toneOf(session('a', 'exited', { state: 'exited', agents: [agent('x')], status: { ...failed, value: 'exited' } })), 'quiet', 'what ended rests, whatever it ended with');
 });
 
 test('the screen shown last is shown again: the workspace unless another one was', () => {

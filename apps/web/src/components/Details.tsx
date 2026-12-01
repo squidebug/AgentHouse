@@ -51,10 +51,16 @@ export function ExternalMark({ big = false }: { big?: boolean }) {
   );
 }
 
-/** "승인 대기 · Write", "작업 중 · Bash", "대기 · 중단됨". */
-export function statusText(status: SessionStatus): string {
+/** A status in its two parts: what it is, and what about it (the tool that waits or runs, why it stopped). */
+export function statusWords(status: SessionStatus): { base: string; detail: string | null } {
   const base = status.error && status.value !== 'exited' ? t.error : (t.status[status.value] ?? status.value);
   const detail = status.reason ? (t.reason[status.reason] ?? status.reason) : status.value === 'working' ? status.tool : null;
+  return { base, detail };
+}
+
+/** "승인 대기 · Write", "작업 중 · Bash", "대기 · 중단됨". */
+export function statusText(status: SessionStatus): string {
+  const { base, detail } = statusWords(status);
   return detail ? `${base} · ${detail}` : base;
 }
 

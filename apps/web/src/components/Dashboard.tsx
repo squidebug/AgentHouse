@@ -1,15 +1,15 @@
 import { Box, Button, ButtonBase, Typography } from '@mui/material';
-import { memo, useEffect, useState } from 'react';
+import { Fragment, memo, useEffect, useState } from 'react';
 import { isAsking, type AccountLimits, type LatestWords, type RateWindow, type SessionInfo } from '@agenthouse/protocol';
 import { api } from '../api/client';
 import { t } from '../strings';
 import { motion, v } from '../theme/tokens';
 import { elapsedMs } from '../workspace/agents';
 import { clock, scheduleText, taskElapsedMs, taskTitle, taskType } from '../workspace/background';
-import { agentsAtWork, board, runningIn, SHOWN_RUNNING, span, type Running, type Standing } from '../workspace/dashboard';
+import { board, figure, runningIn, SHOWN_RUNNING, span, toneOf, type Running, type Standing, type Tone } from '../workspace/dashboard';
 import { folderName, validLinks } from '../workspace/tree';
 import { useLive } from '../workspace/use';
-import { activity, agentStatusText, agentTitle, ExternalMark, modelLabel, statusText } from './Details';
+import { agentStatusText, agentTitle, ExternalMark, modelLabel, statusWords } from './Details';
 import { ChevronIcon, ClockIcon, DelegateIcon, LinkIcon, PlusIcon } from './icons';
 import { fresh, Gauge, resetText, tone } from './LimitsChip';
 import { useNow } from './now';
@@ -164,6 +164,14 @@ interface CardProps {
   onOpen: (sessionId: string) => void;
 }
 
+// The mark of a session's state on its card: a fill with its words in the color that goes on it. What rests has none.
+const MARK: Record<Tone, { bgcolor: string; color: string } | null> = {
+  asking: { bgcolor: v.warnContainer, color: v.onWarnContainer },
+  failed: { bgcolor: v.errorContainer, color: v.error },
+  working: { bgcolor: v.primaryContainer, color: v.onPrimaryContainer },
+  quiet: null,
+};
+
 /**
  * A session, all of it the button that shows it in the workspace. Unlike a row
  * of the tree it says more than status, title and model: the dashboard is
@@ -172,14 +180,15 @@ interface CardProps {
 const Card = memo(function Card({ session, parent, delegated, now, onOpen }: CardProps) {
   const latest = useLatest(session);
   const ended = session.state === 'exited';
+  const how = toneOf(session);
+  const inTurn = how === 'working';
   // The card speaks for the whole session: at work while its sub-agents are, though its own conversation is idle.
-  const byAgents = session.status.value === 'idle' && agentsAtWork(session);
-  const inTurn = session.status.value === 'working' || byAgents;
+  const byAgents = inTurn && session.status.value === 'idle';
   const status = byAgents ? { ...session.status, value: 'working' as const } : session.status;
-  const says = byAgents ? { text: t.agentsAtWork, color: v.primary } : (activity(session) ?? { text: statusText(session.status), color: v.on2 });
+  const words = byAgents ? { base: t.agentsAtWork, detail: null } : statusWords(session.status);
+  const mark = MARK[how];
   // A status is as old as the last step of a turn: how long the turn has gone on is told by when it was asked for.
   const since = inTurn ? (latest?.promptAt ?? null) : session.status.at;
-  const lasted = since === null ? null : ended ? (now - since < 60_000 ? t.justNow : t.before(span(now - since))) : span(now - since);
   const answered = !inTurn && !isAsking(session.status.value);
   const running = runningIn(session);
   const effort = session.telemetry.effort ?? session.effort;
@@ -202,34 +211,56 @@ const Card = memo(function Card({ session, parent, delegated, now, onOpen }: Car
         p: '12px 14px',
         borderRadius: '12px',
         bgcolor: v.surface,
-        boxShadow: v.shadow1,
+        // Whoever waits for the user stands a step higher, with an edge in the color of waiting.
+        boxShadow: how === 'asking' ? `0 0 0 1.5px ${v.warnEdge}, ${v.shadow2}` : v.shadow1,
         textAlign: 'left',
         // The veil under the pointer, between the card's face and what is on it, like a row of the tree.
         '&::before': { content: '""', position: 'absolute', inset: 0, zIndex: -1, borderRadius: 'inherit', bgcolor: v.hover, opacity: 0, transition: `opacity ${motion.fast}` },
         '&:hover::before': { opacity: 1 },
       }}
     >
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, minWidth: 0 }}>
-        <Box component="span" sx={{ flex: 'none', display: 'inline-flex', mt: '3px' }}>
-          <StatusIcon status={status} />
-        </Box>
-        <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-            <Typography noWrap sx={{ minWidth: 0, fontWeight: 600, color: ended ? v.on2 : v.on }}>
-              {session.title}
-            </Typography>
-            {session.external && <ExternalMark />}
+      {/* What the session is doing comes first, as a mark with its words; at the other end, how long it has been so. */}
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 24, minWidth: 0 }}>
+        <Box component="span" sx={{ minWidth: 0, display: 'inline-flex', alignItems: 'center', gap: '6px', height: 22, borderRadius: '11px', fontWeight: 500, ...small, ...(mark ? { p: '0 9px 0 7px', ...mark } : { color: v.on2 }) }}>
+          <StatusIcon status={status} size={12} />
+          <Box component="span" sx={oneLine}>
+            {words.base}
+            {words.detail && (
+              <Box component="span" sx={{ fontWeight: 400 }}>
+                {` · ${words.detail}`}
+              </Box>
+            )}
           </Box>
-          <Typography noWrap sx={{ color: v.on2, ...small }}>
-            <Box component="span" sx={{ color: says.color, fontWeight: 500 }}>
-              {says.text}
-            </Box>
-            {lasted && ` · ${lasted}`}
-          </Typography>
         </Box>
+        <Box sx={{ flex: 1 }} />
+        {since !== null &&
+          (how === 'asking' || inTurn ? (
+            // Someone waits or something runs: how long is the figure of the card.
+            <Box component="span" sx={{ flex: 'none', fontSize: 18, lineHeight: '24px', fontWeight: 600, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.01em', whiteSpace: 'nowrap', color: how === 'asking' ? v.warn : v.on }}>
+              {figure(now - since).map(([amount, unit], index) => (
+                <Fragment key={unit}>
+                  {index > 0 && ' '}
+                  {amount}
+                  <Box component="span" sx={{ ml: '1px', fontSize: 12, fontWeight: 500, letterSpacing: 0, color: how === 'asking' ? 'inherit' : v.on2 }}>
+                    {unit}
+                  </Box>
+                </Fragment>
+              ))}
+            </Box>
+          ) : (
+            // What rests says when it came to rest.
+            <Box component="span" sx={{ flex: 'none', color: v.on2, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', ...small }}>
+              {now - since < 60_000 ? t.justNow : t.before(span(now - since))}
+            </Box>
+          ))}
       </Box>
-      {/* Under the title, like the second line of a row. */}
-      <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1, pl: '22px' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+        <Typography noWrap sx={{ minWidth: 0, fontSize: 14, lineHeight: '20px', fontWeight: 600, color: ended ? v.on2 : v.on }}>
+          {session.title}
+        </Typography>
+        {session.external && <ExternalMark />}
+      </Box>
+      <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
         {(latest?.prompt || (answered && latest?.answer)) && (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
             {latest?.prompt && <Typography sx={twoLines}>{latest.prompt}</Typography>}

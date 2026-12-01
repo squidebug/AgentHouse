@@ -29,9 +29,13 @@ export interface Tokens {
   primaryContainer: string;
   onPrimaryContainer: string;
   error: string;
+  /** A fill under words in the error color: what went wrong, said as a mark with its words. */
+  errorContainer: string;
   warn: string;
   warnContainer: string;
   onWarnContainer: string;
+  /** The edge of a card that waits for the user: between the color of waiting and its container. */
+  warnEdge: string;
   done: string;
   dropBg: string;
   /** Tooltips and notices: the other mode's surface. */
@@ -54,6 +58,12 @@ function veil(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+/** A color between two `#rrggbb`: `share` of the first, the rest of the second. */
+function between(first: string, second: string, share: number): string {
+  const channel = (at: number) => Math.round(parseInt(first.slice(at, at + 2), 16) * share + parseInt(second.slice(at, at + 2), 16) * (1 - share));
+  return `#${[1, 3, 5].map((at) => channel(at).toString(16).padStart(2, '0')).join('')}`;
+}
+
 /** How strong a level's near shadow is, and its wide one. */
 type Strength = readonly [near: number, wide: number];
 
@@ -74,6 +84,9 @@ function build(dark: boolean): Tokens {
   const scheme = new SchemeTonalSpot(Hct.fromInt(argbFromHex(SEED)), dark, 0);
   const hex = (color: DynamicColor) => hexFromArgb(color.getArgb(scheme));
   const on = hex(M.onSurface);
+  // Material 3 has no warning role; these keep 4.5:1 against their containers.
+  const warn = dark ? '#ffb77c' : '#9a4f00';
+  const warnContainer = dark ? '#5a3000' : '#ffe0c7';
   return {
     bg: hex(dark ? M.surface : M.surfaceContainerLow),
     // The light page is two tones from `surface2`, too few to tell a fill from it.
@@ -95,10 +108,12 @@ function build(dark: boolean): Tokens {
     primaryContainer: hex(M.primaryContainer),
     onPrimaryContainer: hex(M.onPrimaryContainer),
     error: hex(M.error),
-    // Material 3 has no warning role; these keep 4.5:1 against their containers.
-    warn: dark ? '#ffb77c' : '#9a4f00',
-    warnContainer: dark ? '#5a3000' : '#ffe0c7',
+    errorContainer: veil(hex(M.error), 0.13),
+    warn,
+    warnContainer,
     onWarnContainer: dark ? '#ffdcc2' : '#4f2600',
+    // An edge is no text: nearer to the container in light, where the color of waiting is dark, than in dark.
+    warnEdge: between(warn, warnContainer, dark ? 0.78 : 0.62),
     done: dark ? '#9ccfb4' : '#2f6a52',
     dropBg: dark ? 'rgba(169, 199, 255, 0.10)' : 'rgba(43, 94, 167, 0.07)',
     inverse: hex(M.inverseSurface),
@@ -133,9 +148,11 @@ const VAR_NAMES: Record<keyof Tokens, string> = {
   primaryContainer: '--ah-primary-container',
   onPrimaryContainer: '--ah-on-primary-container',
   error: '--ah-error',
+  errorContainer: '--ah-error-container',
   warn: '--ah-warn',
   warnContainer: '--ah-warn-container',
   onWarnContainer: '--ah-on-warn-container',
+  warnEdge: '--ah-warn-edge',
   done: '--ah-done',
   dropBg: '--ah-drop-bg',
   inverse: '--ah-inverse',

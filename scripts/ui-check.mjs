@@ -624,6 +624,7 @@ try {
   const waitingCard = placeOf('승인·입력 대기').getByRole('button', { name: 'ui-agents 열기' });
   await waitingCard.getByText('승인 대기 · Write').waitFor({ timeout: 10_000 });
   check(true, 'the dashboard: a session that waits for the user comes first');
+  check(await waitingCard.getByText(/^(<1|\d+)분$/).isVisible(), 'its card says what it waits for first, and as a figure how long it has');
   const loopCard = placeOf('예약').getByRole('button', { name: 'ui-check 열기' });
   const runs = loopCard.getByRole('group', { name: 'ui-check 실행 중' });
   await runs.getByText('1분마다 · 1회').waitFor({ timeout: 10_000 });
@@ -989,6 +990,7 @@ try {
   const helperCard = placeOf('대기').getByRole('button', { name: 'ui-helper 열기' });
   await helperCard.getByText('fake answer: list the open questions').waitFor({ timeout: 10_000 });
   check((await helperCard.getByRole('img', { name: '위임' }).isVisible()) && (await helperCard.getByText('ui-lead', { exact: true }).isVisible()), 'the card of a delegate names the session it works for');
+  check(await helperCard.getByText(/^(방금|\d+분 전)$/).isVisible(), 'a card at rest says when it came to rest');
   check((await placeOf('대기').getByRole('button', { name: /열기$/ }).count()) === 3, 'idle sessions have their place, a card each');
   await settle();
   await page.screenshot({ path: path.join(out, 'dashboard-more-light.png') });
