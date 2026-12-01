@@ -67,6 +67,8 @@ export const theme = createTheme({
         },
       },
     },
+    // A button is set in the letters of what it lies in: left to itself a browser gives it its own (Chrome on Windows: Arial at 13.33px).
+    MuiButtonBase: { styleOverrides: { root: { font: 'inherit' } } },
     MuiIconButton: { styleOverrides: { root: { borderRadius: 10 } } },
     // What opens and folds takes as long as the app's own changes of size.
     MuiCollapse: { defaultProps: BASE_TIMING },
