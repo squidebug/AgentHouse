@@ -185,3 +185,10 @@ const EASING = 'cubic-bezier(0.2, 0, 0, 1)';
 export const motion = { fast: `var(--ah-fast) ${EASING}`, base: `var(--ah-base) ${EASING}` } as const;
 /** `base` for a component that times its own change (MUI's Collapse); such a one follows the system's setting by itself. */
 export const BASE_TIMING = { timeout: BASE_MS, easing: EASING } as const;
+/**
+ * For what is moved by the Web Animations API, which takes numbers: how long a thing takes to glide
+ * to another place of its screen, and one that is new there to come in. Whoever starts either asks
+ * first whether the system wants less motion (`components/glide.ts`).
+ */
+export const MOVE = { duration: 420, easing: EASING } as const;
+export const COME = { duration: BASE_MS, easing: EASING } as const;

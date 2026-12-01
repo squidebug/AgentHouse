@@ -1,5 +1,5 @@
 import { Box, Button, ButtonBase, Typography } from '@mui/material';
-import { Fragment, memo, useEffect, useState } from 'react';
+import { Fragment, memo, useEffect, useRef, useState } from 'react';
 import { isAsking, type AccountLimits, type LatestWords, type RateWindow, type SessionInfo } from '@agenthouse/protocol';
 import { api } from '../api/client';
 import { t } from '../strings';
@@ -10,6 +10,7 @@ import { board, figure, runningIn, SHOWN_RUNNING, span, toneOf, type Running, ty
 import { folderName, validLinks } from '../workspace/tree';
 import { useLive } from '../workspace/use';
 import { agentStatusText, agentTitle, ExternalMark, modelLabel, statusWords } from './Details';
+import { useGlide } from './glide';
 import { ChevronIcon, ClockIcon, DelegateIcon, LinkIcon, PlusIcon } from './icons';
 import { fresh, Gauge, resetText, tone } from './LimitsChip';
 import { useNow } from './now';
@@ -23,6 +24,9 @@ const LATE_MS = 2000;
 const WORKING_MS = 20_000;
 
 const sameWords = (a: LatestWords | null, b: LatestWords) => a !== null && a.prompt === b.prompt && a.promptAt === b.promptAt && a.answer === b.answer;
+// What each session's card said last. A card whose session changes its place on the board is drawn
+// anew there: it starts with these words instead of none, so it is the same card that arrives.
+const known = new Map<string, LatestWords>();
 
 /**
  * What the session was last asked and what it last said: read when its card
@@ -30,14 +34,15 @@ const sameWords = (a: LatestWords | null, b: LatestWords) => a !== null && a.pro
  * a turn (a status changes with each tool).
  */
 function useLatest(session: SessionInfo): LatestWords | null {
-  const [words, setWords] = useState<LatestWords | null>(null);
   const { id } = session;
+  const [words, setWords] = useState<LatestWords | null>(() => known.get(id) ?? null);
   const conversations = session.transcripts.length;
   const doing = session.status.value;
   // When it came to rest: a turn too short to be seen at work (the host reports in bursts) still ends at a new time.
   const rested = doing === 'working' ? 0 : session.status.at;
   useEffect(() => {
     if (!conversations) {
+      known.delete(id);
       setWords(null);
       return undefined;
     }
@@ -46,6 +51,7 @@ function useLatest(session: SessionInfo): LatestWords | null {
       api
         .latest(id)
         .then((next) => {
+          known.set(id, next);
           if (!gone) setWords((current) => (sameWords(current, next) ? current : next));
         })
         .catch(() => {});
@@ -199,6 +205,7 @@ const Card = memo(function Card({ session, parent, delegated, now, onOpen }: Car
       component="div"
       onClick={() => onOpen(session.id)}
       aria-label={t.open(session.title)}
+      data-glide={session.id}
       sx={{
         position: 'relative',
         isolation: 'isolate',
@@ -332,6 +339,9 @@ export function Dashboard({ onOpen, onNew }: Props) {
   const limits = useLive((all) => all.limits);
   const now = useNow(TICK_MS);
   const [endedOpen, setEndedOpen] = useState(false);
+  // A card whose session comes to stand elsewhere glides to its new place.
+  const root = useRef<HTMLElement>(null);
+  useGlide(root);
   const by = board(sessions);
   const placed = validLinks(sessions, links);
   const titles = new Map(sessions.map((session) => [session.id, session.title]));
@@ -342,7 +352,7 @@ export function Dashboard({ onOpen, onNew }: Props) {
     });
 
   return (
-    <Box component="section" aria-label={t.screen.dashboard} sx={{ minHeight: '100%', display: 'flex', flexDirection: 'column', gap: 3, p: '12px 16px 24px' }}>
+    <Box component="section" ref={root} aria-label={t.screen.dashboard} sx={{ minHeight: '100%', display: 'flex', flexDirection: 'column', gap: 3, p: '12px 16px 24px' }}>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 20px', minHeight: 36, pl: '6px' }}>
         <UsageLine limits={limits} now={now} />
         <Box sx={{ flex: 1 }} />
