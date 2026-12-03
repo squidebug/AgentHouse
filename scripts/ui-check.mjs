@@ -2,7 +2,8 @@
 // Drives the built app in the installed Chrome (headless, nothing downloaded)
 // with the fake agent: the login, a session in a pane, a message through the
 // composer and its turn in the pane's conversation view, an ended session that
-// an earlier session host left in sessions.json (ui-sample.mjs), sub-agents,
+// an earlier session host left in sessions.json (ui-sample.mjs) with an answer
+// of running prose in its conversation, sub-agents,
 // groups, the dashboard and the usage screen (and the panes' size after each),
 // delegation, the graph of all sessions (who is under whom, and when each
 // worked), a session ended and started again where it stopped, and sessions
@@ -23,7 +24,7 @@ import { createInterface } from 'node:readline';
 import { chromium } from 'playwright-core';
 import { serverRuntime } from './server-runtime.mjs';
 import { writePage } from './ui-page.mjs';
-import { writeOutsideSessions, writeSampleSession, writeUsageLog } from './ui-sample.mjs';
+import { PROSE, writeOutsideSessions, writeSampleSession, writeUsageLog } from './ui-sample.mjs';
 
 const flag = (name) => {
   const i = process.argv.indexOf(name);
@@ -52,6 +53,7 @@ const SCENES = {
   conversation: '대화 보기',
   terminal: '터미널',
   ended: '끝난 세션',
+  prose: '줄글로 쓴 답',
   flow: '흐름 보기',
   agents: '서브에이전트',
   group: '묶음',
@@ -377,6 +379,36 @@ try {
   await page.getByRole('button', { name: '다크 모드' }).click();
   await settle();
   await page.screenshot({ path: path.join(out, 'ended-dark.png') });
+
+  // An answer of running prose, at the head of that conversation: a paragraph shows as its first sentence, and
+  // the rest of it a sentence to a line under that. Not a letter of it is changed, left out or added.
+  const proseTurn = page.getByRole('region', { name: 'readme-cleanup' }).getByRole('article', { name: '턴 1', exact: true });
+  // To the top of the view: the place a click scrolled to is chance.
+  await proseTurn.evaluate((turn) => {
+    let view = turn.parentElement;
+    while (view && !/auto|scroll/.test(getComputedStyle(view).overflowY)) view = view.parentElement;
+    if (view) view.scrollTop += turn.getBoundingClientRect().top - view.getBoundingClientRect().top;
+  });
+  const firstSentence = PROSE[0].slice(0, PROSE[0].indexOf('. ') + 1);
+  const firstLine = proseTurn.getByText(firstSentence, { exact: true });
+  const lastLine = proseTurn.getByText('실패 184건 가운데 171건이 이 중복 거절이었습니다.', { exact: true });
+  const asLines = (await firstLine.count()) === 1 && (await lastLine.count()) === 1;
+  check(asLines, 'a paragraph of an answer shows its first sentence, and the rest of it a sentence to a line');
+  if (asLines) {
+    const [first, last] = [await firstLine.boundingBox(), await lastLine.boundingBox()];
+    const weight = await firstLine.evaluate((element) => getComputedStyle(element).fontWeight);
+    // Its words are set in by the room the line keeps free at its start, for its mark.
+    const setIn = await lastLine.evaluate((element) => parseFloat(getComputedStyle(element).paddingLeft));
+    check(Boolean(first && last && last.y > first.y) && weight === '600' && setIn > 0, 'the first sentence stands out, and the others lie under it, set in', JSON.stringify({ first, last, weight, setIn }));
+  }
+  const letters = (text) => text.replace(/[\s`]/g, '');
+  check(letters(await proseTurn.innerText()).includes(letters(PROSE.join(''))), 'and every letter of the answer is there, in its order');
+  await settle();
+  await page.screenshot({ path: path.join(out, 'prose-dark.png') });
+  await page.getByRole('button', { name: '라이트 모드' }).click();
+  await settle();
+  await page.screenshot({ path: path.join(out, 'prose-light.png') });
+  await page.getByRole('button', { name: '다크 모드' }).click();
 
   // Sub-agents in the background: nested rows in the tree, each with a conversation of its own.
   const agents = await fetch(`${origin}/api/sessions`, {

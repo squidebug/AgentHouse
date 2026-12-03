@@ -23,6 +23,15 @@ pnpm build
 
 테스트 하나가 실패합니다. 자세한 내용은 [문서](https://example.com/docs)를 보세요.`;
 
+/** An answer of running prose, as an agent writes one: five paragraphs, fourteen sentences, two names in code. */
+export const PROSE = [
+  '어제 배포에서 결제 재시도 간격이 2초에서 200밀리초로 바뀌었습니다. 결제 대행사의 응답이 1초 안팎으로 느려지는 시간대에는 첫 요청이 끝나기도 전에 재시도가 나가고, 대행사는 같은 주문의 두 번째 요청을 중복으로 보고 거절합니다. 실패 184건 가운데 171건이 이 중복 거절이었습니다.',
+  '간격이 바뀐 것은 설정 파일을 정리하면서 단위를 초에서 밀리초로 옮길 때 값 하나가 빠졌기 때문입니다. 코드는 그대로이고 설정만 달라졌으므로 배포 전 테스트는 모두 통과했습니다. `src/payment/config.ts`의 `RETRY_DELAY_MS`가 2000이어야 하는데 200으로 들어가 있습니다.',
+  '값을 2000으로 되돌린 상태에서 결제 테스트 42개를 돌렸고 모두 통과했습니다. 되돌리기만 하면 실패는 배포 전 수준으로 돌아갈 것으로 봅니다. 다만 운영 환경의 설정은 제가 바꾸지 않았으므로, 배포는 직접 해 주셔야 합니다.',
+  '같은 일이 다시 생기지 않게 하려면 두 가지를 권합니다. 설정 값의 단위를 이름에 적는 것, 그리고 재시도 간격이 대행사의 응답 시간보다 짧아지면 실패하는 테스트를 하나 두는 것입니다. 둘 다 30분 안쪽의 일입니다.',
+  '남은 실패 13건은 시간 초과 9건과 카드 거절 4건으로, 이번 변경과 상관없이 평소에도 나오던 수준입니다. 따로 손댈 것은 없고, 되돌린 뒤 하루 동안 실패 건수를 지켜보면 충분합니다.',
+];
+
 const REPORT = `**구조 요약**
 
 1. \`apps/server\`: 웹 서버와 세션 호스트
@@ -181,7 +190,21 @@ export function writeSampleSession({ home, config, cwd }) {
     user(session, [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }], { toolUseResult: { stdout: content, stderr: '', interrupted: false }, ...extra });
   const done = (session, ms) => ({ ...base(session), type: 'system', subtype: 'turn_duration', durationMs: ms, uuid: `s${(n += 1)}`, timestamp: at() });
 
+  // At the head of the conversation, a turn whose answer is running prose.
+  const prose = [
+    user('sample-1', '어제 배포 뒤 결제 실패가 늘었어. 원인을 찾아서 정리해 줘', { origin: { kind: 'human' } }),
+    reply('sample-1', 'p1', { type: 'thinking', thinking: '실패 로그의 유형부터 세어 보겠습니다.' }),
+    reply('sample-1', 'p1', use('s1', 'Bash', { command: 'grep -c "payment failed" logs/app.log', description: 'Count the failures' })),
+    result('sample-1', 's1', '184'),
+    reply('sample-1', 'p2', use('s2', 'Read', { file_path: path.join(cwd, 'src', 'payment', 'config.ts') })),
+    result('sample-1', 's2', '     3\texport const RETRY_DELAY_MS = 200;\n'),
+    reply('sample-1', 'p3', use('s3', 'Bash', { command: 'pnpm test payment', description: 'Run the payment tests' })),
+    result('sample-1', 's3', '# pass 42\n# fail 0'),
+    reply('sample-1', 'p4', { type: 'text', text: PROSE.join('\n\n') }, 1100),
+    done('sample-1', 312_000),
+  ];
   const first = [
+    ...prose,
     user('sample-1', 'README를 정리하고 테스트를 돌려 줘', { origin: { kind: 'human' } }),
     reply('sample-1', 'm1', { type: 'thinking', thinking: 'README 구조부터 보겠습니다. 설치 안내가 아래에 있습니다.' }),
     reply('sample-1', 'm1', use('t1', 'Read', { file_path: path.join(cwd, 'README.md') })),
