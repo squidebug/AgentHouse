@@ -71,6 +71,26 @@ export function sentences(nodes: Inline[]): Inline[][] {
   return found.filter((sentence) => sentence.length > 0);
 }
 
+const WRITTEN_KEY = 'ah-prose';
+
+/** Whether replies are set as lines in this browser: they are, until the user asks for them as they were written. */
+export function loadAsLines(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): boolean {
+  try {
+    return storage?.getItem(WRITTEN_KEY) !== 'written';
+  } catch {
+    return true;
+  }
+}
+
+export function saveAsLines(on: boolean, storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = globalThis.localStorage): void {
+  try {
+    if (on) storage?.removeItem(WRITTEN_KEY);
+    else storage?.setItem(WRITTEN_KEY, 'written');
+  } catch {
+    // private windows and blocked storage: the choice lasts until the page is closed
+  }
+}
+
 const line = (name: string, nodes: Inline[]): Inline => ({ type: 'proseLine', data: { hName: 'div', hProperties: { className: [name] } }, children: nodes });
 
 /**

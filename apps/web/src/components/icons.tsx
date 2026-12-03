@@ -145,6 +145,14 @@ export const ReturnIcon = (p: IconProps) => (
 );
 
 /** A session's flow: who worked when. */
+/** Prose set as lines: a first line that stands out, and two under it, each with its mark. */
+export const LinesIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4 7 H20" strokeWidth={2.6} />
+    <path d="M5 12.5 h.01 M9 12.5 H19 M5 17.5 h.01 M9 17.5 H15" />
+  </Svg>
+);
+
 export const FlowIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M5 4 V18 M5 6 H12 M9 12 H17 M9 18 H20" />

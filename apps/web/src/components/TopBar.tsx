@@ -5,10 +5,11 @@ import { chooseLang, lang, LANG_MARKS, LANG_NAMES, LANGS, t } from '../strings';
 import { v } from '../theme/tokens';
 import { SCREENS, type Screen } from '../workspace/dashboard';
 import { requests } from '../workspace/requests';
-import { useLive } from '../workspace/use';
+import { setAsLines } from '../workspace/stores';
+import { useAsLines, useLive } from '../workspace/use';
 import { CliDialog, CliRows } from './CliChoice';
 import { CopyCommand } from './CopyCommand';
-import { MoonIcon, PulseIcon, SunIcon } from './icons';
+import { LinesIcon, MoonIcon, PulseIcon, SunIcon } from './icons';
 import { LimitsChip } from './LimitsChip';
 import { Notifications } from './Notifications';
 import { switchSide, switchTrack } from './switch';
@@ -39,6 +40,7 @@ export function TopBar({ screen, onScreen, env, envLoading, refreshEnv, mode, on
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [choosing, setChoosing] = useState<Vendor | null>(null);
   const [speaking, setSpeaking] = useState<HTMLElement | null>(null);
+  const lines = useAsLines();
   const messages = env?.messages ?? [];
   const attention = messages.some((m) => m.level !== 'info');
 
@@ -65,6 +67,17 @@ export function TopBar({ screen, onScreen, env, envLoading, refreshEnv, mode, on
           <Badge variant="dot" color="warning" invisible={!attention}>
             <PulseIcon />
           </Badge>
+        </IconButton>
+      </Tooltip>
+      {/* How a reply's running prose is set: as lines, a sentence to each, or as it was written. On, it has a face. */}
+      <Tooltip title={t.sentenceLines}>
+        <IconButton
+          aria-label={t.sentenceLines}
+          aria-pressed={lines}
+          onClick={() => setAsLines(!lines)}
+          sx={{ width: 40, height: 40, ...(lines ? { color: v.on, bgcolor: v.bg2, '&:hover': { bgcolor: v.bg2 } } : {}) }}
+        >
+          <LinesIcon />
         </IconButton>
       </Tooltip>
       {/* The language the page speaks, by its mark; another one reads the page again in it. */}

@@ -62,6 +62,8 @@ export const ko = {
   exited: '종료',
   lightMode: '라이트 모드',
   darkMode: '다크 모드',
+  // The switch in the top bar: a reply's running prose set as lines, a sentence to each, or as it was written.
+  sentenceLines: '문장마다 한 줄',
   notifications: '알림',
   // Sessions that wait for an approval or an answer, as the bell counts and lists them.
   waiting: '승인·입력 대기',

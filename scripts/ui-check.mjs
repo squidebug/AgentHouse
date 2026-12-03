@@ -54,6 +54,7 @@ const SCENES = {
   terminal: '터미널',
   ended: '끝난 세션',
   prose: '줄글로 쓴 답',
+  'prose-written': '줄글로 쓴 답 · 스위치를 끔',
   flow: '흐름 보기',
   agents: '서브에이전트',
   group: '묶음',
@@ -408,6 +409,22 @@ try {
   await page.getByRole('button', { name: '라이트 모드' }).click();
   await settle();
   await page.screenshot({ path: path.join(out, 'prose-light.png') });
+  // The switch in the top bar: off, a reply shows as it was written, and the browser remembers that.
+  const linesSwitch = page.getByRole('button', { name: '문장마다 한 줄', exact: true });
+  if (await linesSwitch.count()) {
+    const keptAs = () => page.evaluate(() => localStorage.getItem('ah-prose'));
+    await linesSwitch.click();
+    await proseTurn.getByText(firstSentence).first().waitFor({ timeout: 5000 });
+    check(
+      (await firstLine.count()) === 0 && (await linesSwitch.getAttribute('aria-pressed')) === 'false' && (await keptAs()) === 'written' && letters(await proseTurn.innerText()).includes(letters(PROSE.join(''))),
+      'turned off in the top bar, a reply shows as it was written, and the browser remembers that',
+    );
+    await settle();
+    await page.screenshot({ path: path.join(out, 'prose-written-light.png') });
+    await linesSwitch.click();
+    await firstLine.waitFor({ timeout: 5000 });
+    check((await linesSwitch.getAttribute('aria-pressed')) === 'true' && (await keptAs()) === null, 'and turned on again, as lines');
+  } else check(false, 'the top bar has a switch for how replies are set');
   await page.getByRole('button', { name: '다크 모드' }).click();
 
   // Sub-agents in the background: nested rows in the tree, each with a conversation of its own.

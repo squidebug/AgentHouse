@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { proseLines, sentences, type Inline } from '../src/workspace/prose';
+import { loadAsLines, proseLines, saveAsLines, sentences, type Inline } from '../src/workspace/prose';
 
 const words = (value: string): Inline => ({ type: 'text', value });
 const code = (value: string): Inline => ({ type: 'inlineCode', value });
@@ -74,4 +74,29 @@ test('for the markdown parser: a paragraph of two sentences or more becomes line
   const bare: Inline = { type: 'root' };
   proseLines()(bare);
   assert.deepEqual(bare, { type: 'root' });
+});
+
+test('replies are set as lines until the browser was told to show them as written, and it remembers that', () => {
+  const kept = new Map<string, string>();
+  const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value), removeItem: (key: string) => void kept.delete(key) };
+  assert.equal(loadAsLines(storage), true, 'nothing kept: as lines');
+  saveAsLines(false, storage);
+  assert.deepEqual([...kept], [['ah-prose', 'written']]);
+  assert.equal(loadAsLines(storage), false);
+  saveAsLines(true, storage);
+  assert.equal(kept.size, 0, 'turned on again, nothing is kept');
+  assert.equal(loadAsLines(storage), true);
+  const blocked = {
+    getItem: (): string | null => {
+      throw new Error('blocked');
+    },
+    setItem: () => {
+      throw new Error('blocked');
+    },
+    removeItem: () => {
+      throw new Error('blocked');
+    },
+  };
+  assert.equal(loadAsLines(blocked), true, 'a browser that keeps nothing: as lines');
+  assert.doesNotThrow(() => saveAsLines(false, blocked));
 });

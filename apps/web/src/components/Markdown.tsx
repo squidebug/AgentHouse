@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm';
 import { FONT_MONO } from '../theme/theme';
 import { v } from '../theme/tokens';
 import { proseLines } from '../workspace/prose';
+import { useAsLines } from '../workspace/use';
 import { Boundary } from './Boundary';
 
 // HTML in the text stays text, and link targets are sanitised (react-markdown's
@@ -18,8 +19,9 @@ const components: Components = {
   ),
 };
 
-// The second sets a paragraph of running prose as lines, a sentence to each (workspace/prose.ts).
-const plugins = [remarkGfm, proseLines];
+// A reply as it was written, and with its running prose set as lines, a sentence to each (workspace/prose.ts).
+const WRITTEN = [remarkGfm];
+const LINES = [remarkGfm, proseLines];
 
 // Replies the parser could not take, the latest of them. The parser fails only once the stack is
 // full, which takes seconds: such a reply is not tried again each time its conversation is drawn
@@ -41,10 +43,12 @@ function remember(text: string): void {
  * and 18 only. A paragraph of two sentences or more is set as lines, so that a
  * reply of running prose reads as a list does: its first sentence, which stands
  * out, and the others under it, a sentence to a line; its words are as they came.
+ * With that turned off (the switch in the top bar) it shows as it was written.
  * Parsed again only when its text changes, not on every session update. A reply
  * the parser cannot take (nested too deep) shows as plain text.
  */
 export const MarkdownText = memo(function MarkdownText({ text }: { text: string }) {
+  const lines = useAsLines();
   const plain = <Box sx={{ whiteSpace: 'pre-wrap' }}>{text}</Box>;
   return (
     <Box
@@ -83,7 +87,7 @@ export const MarkdownText = memo(function MarkdownText({ text }: { text: string 
         plain
       ) : (
         <Boundary resetKey={text} fallback={plain} onFail={() => remember(text)}>
-          <Markdown remarkPlugins={plugins} components={components}>
+          <Markdown remarkPlugins={lines ? LINES : WRITTEN} components={components}>
             {text}
           </Markdown>
         </Boundary>

@@ -64,6 +64,7 @@ export const en: Strings = {
   exited: 'Ended',
   lightMode: 'Light mode',
   darkMode: 'Dark mode',
+  sentenceLines: 'A sentence to a line',
   notifications: 'Notifications',
   waiting: 'Waiting for you',
   waitingCount: (n) => `${n} waiting for you`,

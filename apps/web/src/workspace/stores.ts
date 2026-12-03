@@ -4,6 +4,7 @@ import type { SessionInfo } from '@agenthouse/protocol';
 import { followEvents } from '../api/events';
 import { makeDnd } from './dnd';
 import { initialLive, receive, withConnected, withLaunched, type Live } from './live';
+import { loadAsLines, saveAsLines } from './prose';
 import { requests } from './requests';
 import { loadWorkspace, reducer, saveWorkspace, type Action, type WorkspaceState } from './state';
 import { createStore } from './store';
@@ -13,6 +14,15 @@ export const live = createStore<Live>(initialLive);
 
 /** The workspace: the panes and where they lie, what is opened in the tree, what is being dragged. */
 export const workspace = createStore<WorkspaceState>(loadWorkspace());
+
+/** Whether a reply's running prose is set as lines, a sentence to each, or shown as it was written: the switch in the top bar. */
+export const asLines = createStore<boolean>(loadAsLines());
+
+/** Turns that on or off, for this browser from now on. */
+export const setAsLines = (on: boolean): void => {
+  saveAsLines(on);
+  asLines.set(on);
+};
 
 /** Changes the workspace by its rules, with what they need to know of the sessions as they are now. */
 export const dispatch = (action: Action): void => workspace.set(reducer(workspace.get(), action, live.get().drop));
