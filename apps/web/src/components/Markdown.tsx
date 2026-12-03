@@ -4,6 +4,7 @@ import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { FONT_MONO } from '../theme/theme';
 import { v } from '../theme/tokens';
+import { proseLines } from '../workspace/prose';
 import { Boundary } from './Boundary';
 
 // HTML in the text stays text, and link targets are sanitised (react-markdown's
@@ -17,7 +18,8 @@ const components: Components = {
   ),
 };
 
-const plugins = [remarkGfm];
+// The second sets a paragraph of running prose as lines, a sentence to each (workspace/prose.ts).
+const plugins = [remarkGfm, proseLines];
 
 // Replies the parser could not take, the latest of them. The parser fails only once the stack is
 // full, which takes seconds: such a reply is not tried again each time its conversation is drawn
@@ -36,8 +38,11 @@ function remember(text: string): void {
 
 /**
  * An agent's reply. Headings stay at body sizes: the type scale is 12, 13, 14
- * and 18 only. Parsed again only when its text changes, not on every session
- * update. A reply the parser cannot take (nested too deep) shows as plain text.
+ * and 18 only. A paragraph of two sentences or more is set as lines, so that a
+ * reply of running prose reads as a list does: its first sentence, which stands
+ * out, and the others under it, a sentence to a line; its words are as they came.
+ * Parsed again only when its text changes, not on every session update. A reply
+ * the parser cannot take (nested too deep) shows as plain text.
  */
 export const MarkdownText = memo(function MarkdownText({ text }: { text: string }) {
   const plain = <Box sx={{ whiteSpace: 'pre-wrap' }}>{text}</Box>;
@@ -50,6 +55,16 @@ export const MarkdownText = memo(function MarkdownText({ text }: { text: string 
         '& > :first-of-type': { mt: 0 },
         '& > :last-child': { mb: 0 },
         '& p, & ul, & ol, & pre, & table, & blockquote': { my: '6px' },
+        // A paragraph set as lines stands a little apart from what is around it, to read as one thing.
+        '& .ah-prose': { my: '12px' },
+        '& > .ah-prose:not(:first-child)': { mt: '12px' },
+        '& .ah-lead': { fontWeight: 600 },
+        '& .ah-rest': {
+          position: 'relative',
+          mt: '2px',
+          pl: '16px',
+          '&::before': { content: '""', position: 'absolute', left: '5px', top: '8px', width: '4px', height: '4px', borderRadius: '50%', bgcolor: v.on2, opacity: 0.7 },
+        },
         '& h1, & h2, & h3, & h4, & h5, & h6': { fontSize: 14, lineHeight: '20px', fontWeight: 600, mt: '12px', mb: '4px' },
         '& ul, & ol': { pl: '22px' },
         '& li + li': { mt: '2px' },
