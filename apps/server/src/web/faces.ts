@@ -1,6 +1,6 @@
 // Which character each session has in the page: a number, given by the web
 // server the first time it lists the session and kept in faces.json, so a session
-// keeps its character in every browser and over restarts. What a number looks
+// has the same character in every browser and after a restart. What a number looks
 // like is the page's to say (twelve animals, then the same twelve in other colors).
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -10,6 +10,8 @@ import { notSaved, writeJsonFile } from '../shared/state';
 const FILE_VERSION = 1;
 // The page has this many characters before it starts over with the same ones in other colors.
 const KINDS = 12;
+// The numbers of this many sessions that are not listed are kept, for the ones that come back.
+const KEPT_UNLISTED = 200;
 
 export const facesFile = (stateDir: string) => path.join(stateDir, 'faces.json');
 
@@ -33,12 +35,15 @@ export class Faces {
    * of the twelve, the lowest that no running session has; and past twelve running, the next
    * number on. So the sessions on the page differ while they can, those that run differ before
    * the same character comes in other colors, and a session keeps its number while it is listed.
+   * One that is not listed for a while has its number when it is listed again (a session started
+   * elsewhere, which a web server that has just started does not know of yet), though by then
+   * another may have been given the same; the oldest of those not listed are forgotten.
    */
   of(sessions: SessionInfo[]): SessionInfo[] {
     let changed = false;
     const listed = new Set(sessions.map((session) => session.id));
-    for (const id of [...this.faces.keys()]) {
-      if (listed.has(id)) continue;
+    const unlisted = [...this.faces.keys()].filter((id) => !listed.has(id));
+    for (const id of unlisted.slice(0, Math.max(0, unlisted.length - KEPT_UNLISTED))) {
       this.faces.delete(id);
       changed = true;
     }
