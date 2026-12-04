@@ -169,6 +169,7 @@ export const ko = {
   noChanges: '바뀐 것 없음',
   noGit: 'git 없음',
   noRepository: 'git 저장소 아님',
+  noFolder: '폴더 없음',
   fileState: { new: '새 파일', gone: '삭제', renamed: '이름 바뀜' } satisfies Record<'new' | 'gone' | 'renamed', string>,
   binaryFile: '바이너리',
   shownInPart: '일부만 표시',

@@ -4,7 +4,10 @@
 // connects them.
 import { randomBytes } from 'node:crypto';
 import http, { type ServerResponse } from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { AUTH_REQUIRED, LOGIN_EXPIRED, type ApiError, type LoginResult } from '@agenthouse/protocol';
+import { claudeConfigDir } from '../../claude/settings';
 import type { Runtime } from '../../shared/own-node';
 import { webLogger } from '../../shared/state';
 import { readAppSettings, writeAppSettings } from '../app-settings';
@@ -219,7 +222,9 @@ export async function createAgentHouseServer(options: ServerOptions): Promise<Ag
     sockets.broadcast({ type: 'external', on });
   };
   // git is looked for where the CLIs are: on this process's PATH, or where a check says.
-  const changes = (cwd: string) => changesOf(cwd, gitProgram(options.cliPath === undefined ? process.env : { ...process.env, PATH: options.cliPath }));
+  // Never read, whatever repository they lie in: the state folder (its tokens start programs) and the CLIs' credentials.
+  const keepOut = [host.stateDir, path.join(claudeConfigDir(), '.credentials.json'), path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'auth.json')];
+  const changes = (cwd: string) => changesOf(cwd, gitProgram(options.cliPath === undefined ? process.env : { ...process.env, PATH: options.cliPath }), keepOut);
   const routes = apiRoutes({ env, manager, conversations, delegations, changes, setExternal });
 
   // Nothing of this server may stay behind, still taking host events and writing its files.

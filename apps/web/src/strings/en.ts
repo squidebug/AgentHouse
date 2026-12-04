@@ -161,6 +161,7 @@ export const en: Strings = {
   noChanges: 'No changes',
   noGit: 'git not found',
   noRepository: 'Not a git repository',
+  noFolder: 'Folder not found',
   fileState: { new: 'New', gone: 'Deleted', renamed: 'Renamed' },
   binaryFile: 'Binary',
   shownInPart: 'Shown in part',

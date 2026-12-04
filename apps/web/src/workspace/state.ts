@@ -132,11 +132,11 @@ export type PaneMode = 'terminal' | 'conversation' | 'flow' | 'changes';
 /**
  * What a pane can show. A sub-agent: its conversation. A session: its terminal
  * (while the host has it), its conversation (once it has a transcript), its flow and what is
- * changed in its folder.
+ * changed in its folder. One started elsewhere is read through its transcript alone: its folder is not.
  */
-export function paneModes(pane: Pick<Pane, 'agentId'>, session: { screen: boolean; transcripts: unknown[] }): PaneMode[] {
+export function paneModes(pane: Pick<Pane, 'agentId'>, session: { screen: boolean; transcripts: unknown[]; external?: boolean }): PaneMode[] {
   if (pane.agentId) return ['conversation'];
-  return [...(session.screen ? (['terminal'] as const) : []), ...(session.transcripts.length ? (['conversation'] as const) : []), 'flow', 'changes'];
+  return [...(session.screen ? (['terminal'] as const) : []), ...(session.transcripts.length ? (['conversation'] as const) : []), 'flow', ...(session.external ? [] : (['changes'] as const))];
 }
 
 /** The mode a pane shows: the one chosen for it while it has that, else its first. */

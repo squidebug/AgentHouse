@@ -28,4 +28,5 @@ test('the lines that came and went are summed over the files; a path is its fold
   assert.deepEqual(totals([]), { added: 0, removed: 0 });
   assert.deepEqual(pathParts('src/payment/config.ts'), ['src/payment/', 'config.ts']);
   assert.deepEqual(pathParts('README.md'), ['', 'README.md']);
+  assert.deepEqual([pathParts('inner/'), pathParts('src/inner/')], [['', 'inner/'], ['src/', 'inner/']], 'a folder listed as one thing keeps its name');
 });

@@ -19,10 +19,12 @@ const note = (...call: unknown[]) => {
   return call;
 };
 const sessions = new Map([['s1', { id: 's1', cwd: '/work/shop' }]]);
+// One started outside AgentHouse: it can be asked for, and is in no list here.
+const elsewhere = { id: 'x1', cwd: '/work/elsewhere', external: true };
 const services = {
   env: { report: async (refresh: boolean, lang: string) => note('report', refresh, lang), choose: async (vendor: string, path: string | null) => note('choose', vendor, path) },
   manager: {
-    get: (id: string) => sessions.get(id),
+    get: (id: string) => (id === elsewhere.id ? elsewhere : sessions.get(id)),
     list: () => [...sessions.values()],
     create: async (options: unknown) => note('create', options),
     end: async (id: string) => note('end', id),
@@ -50,6 +52,7 @@ describe('the API as a table of routes', () => {
     assert.deepEqual(await ask('POST', '/api/sessions', { vendor: 'fake', title: 'new' }), { status: 201, body: ['create', { vendor: 'fake', title: 'new' }] });
     assert.deepEqual(await ask('POST', '/api/sessions/s1/end'), { status: 200, body: ['end', 's1'] });
     assert.deepEqual(await ask('GET', '/api/sessions/s1/changes'), { status: 200, body: ['changes', '/work/shop'] }, 'the changes of the folder the session is in');
+    await assert.rejects(ask('GET', '/api/sessions/x1/changes'), refused(409), 'no program is started in the folder of a session started elsewhere');
   });
 
   test('anything the table has no line for is not found: another method, a longer or shorter address', async () => {

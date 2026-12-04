@@ -478,7 +478,7 @@ export const PaneStack = memo(function PaneStack({ stackId, tabs, theme, windows
       >
         <Boundary resetKey={`${pane.id}/${pane.sessionId}/${agentId}/${mode}`} fallback={<Typography sx={{ p: 1, color: v.termDim }}>{t.cannotShow}</Typography>}>
           {mode === 'changes' ? (
-            <ChangesView sessionId={session.id} turn={session.status.value} />
+            <ChangesView key={session.id} sessionId={session.id} turn={session.status.value} />
           ) : mode === 'flow' ? (
             <FlowView session={session} placed={placed} links={links} focusAgent={focusAgent} onOpen={openRow} />
           ) : mode === 'conversation' && hasConversation ? (

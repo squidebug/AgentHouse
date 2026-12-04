@@ -18,7 +18,8 @@ const KIND = { '+': 'ah-ln ah-add', '-': 'ah-ln ah-del', ' ': 'ah-ln' } as const
 /**
  * The changes of a session's folder as the server reads them now: asked for when the view is put
  * up, each time the session comes to another state (a turn that ended has changed files), and when
- * the user asks again. What was read stays up while the next answer is on its way.
+ * the user asks again. What was read stays up while the next answer is on its way, and when none
+ * comes (`failed`). It is one session's: a pane that comes to show another has another view.
  */
 function useChanges(sessionId: string, turn: string) {
   const [read, setRead] = useState<{ changes: Changes | null; failed: boolean; reading: boolean }>({ changes: null, failed: false, reading: true });
@@ -158,9 +159,19 @@ export function ChangesView({ sessionId, turn }: Props) {
   const atFirst = useMemo(() => openAtFirst(files ?? []), [files]);
   const toggle = useMemo(() => (path: string) => setChosen((before) => ({ ...before, [path]: !(before[path] ?? atFirst.has(path)) })), [atFirst]);
 
-  if (!changes) return failed ? <Said>{t.cannotShow}</Said> : null;
-  if (changes.missing) return <Said>{changes.missing === 'git' ? t.noGit : t.noRepository}</Said>;
-  const sum = totals(changes.files);
+  const sum = totals(files ?? []);
+  // Why there is no file to list, when there is none.
+  const nothing = !changes
+    ? failed
+      ? t.cannotShow
+      : t.loading
+    : changes.missing
+      ? { git: t.noGit, folder: t.noFolder, repository: t.noRepository }[changes.missing]
+      : changes.files.length === 0
+        ? failed || changes.cut
+          ? t.cannotShow
+          : t.noChanges
+        : null;
   return (
     <Box sx={{ height: '100%', overflowY: 'auto', scrollbarWidth: 'thin', pr: '8px' }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 36, pl: '4px', fontSize: 12, color: v.on2 }}>
@@ -168,10 +179,11 @@ export function ChangesView({ sessionId, turn }: Props) {
           {t.uncommitted}
         </Box>
         <Box component="span" sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {[changes.branch, t.fileCount(changes.files.length)].filter(Boolean).join(' · ')}
+          {changes && !changes.missing && [changes.branch, t.fileCount(changes.files.length)].filter(Boolean).join(' · ')}
         </Box>
-        {changes.files.length > 0 && <Counts added={sum.added} removed={sum.removed} />}
-        {changes.cut && <Mark>{t.shownInPart}</Mark>}
+        {files && files.length > 0 && <Counts added={sum.added} removed={sum.removed} />}
+        {files && files.length > 0 && changes.cut && <Mark>{t.shownInPart}</Mark>}
+        {files && files.length > 0 && failed && <Mark>{t.cannotShow}</Mark>}
         <Box component="span" sx={{ flex: 1 }} />
         <Tooltip title={t.readAgain}>
           {/* A span takes the pointer for the tooltip while the button is off. */}
@@ -182,8 +194,8 @@ export function ChangesView({ sessionId, turn }: Props) {
           </span>
         </Tooltip>
       </Box>
-      {changes.files.length === 0 && <Said>{failed ? t.cannotShow : t.noChanges}</Said>}
-      {changes.files.map((file) => (
+      {nothing && <Said>{nothing}</Said>}
+      {files?.map((file) => (
         <FileRow key={file.path} file={file} open={chosen[file.path] ?? atFirst.has(file.path)} onToggle={toggle} />
       ))}
     </Box>

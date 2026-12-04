@@ -29,8 +29,8 @@ export function totals(files: ChangedFile[]): { added: number; removed: number }
   return files.reduce((sum, file) => ({ added: sum.added + file.added, removed: sum.removed + file.removed }), { added: 0, removed: 0 });
 }
 
-/** A path as the folder it is in (with its last `/`) and its name. */
+/** A path as the folder it is in (with its last `/`) and its name. A folder git lists as one thing (`inner/`) is named with its `/`. */
 export function pathParts(path: string): [folder: string, name: string] {
-  const cut = path.lastIndexOf('/') + 1;
+  const cut = path.lastIndexOf('/', path.length - 2) + 1;
   return [path.slice(0, cut), path.slice(cut)];
 }

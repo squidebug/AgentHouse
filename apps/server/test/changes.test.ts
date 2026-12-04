@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
-import { changesOf, countedFiles, gitProgram, MAX_LINES, patchedFiles } from '../src/web/changes';
+import { changesOf, countedFiles, gitEnv, gitProgram, MAX_FILES, MAX_LINE_CHARS, MAX_LINES, patchedFiles } from '../src/web/changes';
 
 describe('what git says of a change, as a page is told it', () => {
   test('the counts name each file once: its lines that came and went, a renamed one by both names, one that is not text', () => {
@@ -166,6 +166,125 @@ describe('the changes of a folder, asked of git', { skip: git ? false : 'no git 
     } finally {
       await rm(folder, { recursive: true, force: true });
     }
+  });
+
+  /** A repository in a temporary folder, removed after what is asked of it. */
+  const inRepository = async (body: (folder: string) => Promise<void>) => {
+    const folder = await mkdtemp(path.join(os.tmpdir(), 'agenthouse-changes-'));
+    try {
+      run(folder, 'init', '-q', '-b', 'work');
+      await body(folder);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  };
+  const brief = (files: { path: string; state: string }[]) => files.map((file) => [file.path, file.state]);
+
+  test('a folder that is gone is told as that; a file staged before the first commit is new; with no branch checked out there is none', async () => {
+    await inRepository(async (folder) => {
+      assert.deepEqual(await changesOf(path.join(folder, 'no such folder'), git), { missing: 'folder', branch: null, files: [], cut: false });
+      await writeFile(path.join(folder, 'staged.txt'), 'one\ntwo\n');
+      run(folder, 'add', '-A');
+      const staged = await changesOf(folder, git);
+      assert.deepEqual([staged.branch, staged.cut, staged.files.map((file) => [file.path, file.state, file.added, file.hunks[0]?.lines.length])], ['work', false, [['staged.txt', 'new', 2, 2]]]);
+      run(folder, 'commit', '-q', '-m', 'first');
+      run(folder, 'checkout', '-q', '--detach');
+      assert.deepEqual(await changesOf(folder, git), { branch: null, files: [], cut: false });
+    });
+  });
+
+  test('what the server inherited for another repository is not passed on to git', async () => {
+    assert.deepEqual(gitEnv({ PATH: '/bin', GIT_DIR: '/x/.git', GIT_WORK_TREE: '/x', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.pager', GIT_CONFIG_VALUE_0: 'x', GIT_TERMINAL_PROMPT: '1', GITHUB_TOKEN: 't' }), {
+      PATH: '/bin',
+      GITHUB_TOKEN: 't',
+      TERM: 'xterm-256color',
+      COLORTERM: 'truecolor',
+      GIT_TERMINAL_PROMPT: '0',
+    });
+    await inRepository(async (other) => {
+      await writeFile(path.join(other, 'theirs.txt'), 'x\n');
+      await inRepository(async (folder) => {
+        await writeFile(path.join(folder, 'mine.txt'), 'x\n');
+        process.env.GIT_DIR = path.join(other, '.git');
+        process.env.GIT_WORK_TREE = other;
+        try {
+          assert.deepEqual(brief((await changesOf(folder, git)).files), [['mine.txt', 'new']]);
+        } finally {
+          delete process.env.GIT_DIR;
+          delete process.env.GIT_WORK_TREE;
+        }
+      });
+    });
+  });
+
+  test('what is kept out is neither listed nor compared, known to git or not; a repository inside it is not read', async () => {
+    await inRepository(async (folder) => {
+      await mkdir(path.join(folder, 'state', 'run'), { recursive: true });
+      await writeFile(path.join(folder, 'state', 'host.json'), 'token one\n');
+      await writeFile(path.join(folder, 'credentials.json'), 'key one\n');
+      await writeFile(path.join(folder, 'notes.md'), 'one\n');
+      run(folder, 'add', '-A');
+      run(folder, 'commit', '-q', '-m', 'first');
+      await writeFile(path.join(folder, 'state', 'host.json'), 'token two\n');
+      await writeFile(path.join(folder, 'state', 'run', 'new.json'), 'token three\n');
+      await writeFile(path.join(folder, 'credentials.json'), 'key two\n');
+      await writeFile(path.join(folder, 'notes.md'), 'two\n');
+      await writeFile(path.join(folder, 'credentials.json.bak'), 'another file\n');
+      const keepOut = [path.join(folder, 'state'), path.join(folder, 'credentials.json'), path.join(os.tmpdir(), 'agenthouse-not-in-it')];
+      const told = await changesOf(folder, git, keepOut);
+      assert.deepEqual(brief(told.files), [['credentials.json.bak', 'new'], ['notes.md', 'changed']]);
+      assert.ok(!JSON.stringify(told).includes('token') && !JSON.stringify(told).includes('key '), 'none of their words');
+      assert.deepEqual(brief((await changesOf(folder, git)).files).length, 5, 'without it, all five');
+
+      const inner = path.join(folder, 'state', 'repo');
+      await mkdir(inner);
+      run(inner, 'init', '-q');
+      await writeFile(path.join(inner, 'secret.txt'), 'token four\n');
+      assert.deepEqual(await changesOf(inner, git, keepOut), { branch: null, files: [], cut: true });
+    });
+  });
+
+  test('a line is told so far and no further, more files than a page is told are cut, and an empty line stays a line whatever the repository set', async () => {
+    await inRepository(async (folder) => {
+      await writeFile(path.join(folder, 'min.js'), `${'a'.repeat(50_000)}\n`);
+      await writeFile(path.join(folder, 'blank.txt'), 'one\n\nthree\nfour\n');
+      run(folder, 'add', '-A');
+      run(folder, 'commit', '-q', '-m', 'first');
+      run(folder, 'config', 'diff.suppressBlankEmpty', 'true');
+      await writeFile(path.join(folder, 'min.js'), `${'b'.repeat(50_000)}\n`);
+      await writeFile(path.join(folder, 'blank.txt'), 'one\n\nthree\nFOUR\n');
+      await writeFile(path.join(folder, 'long new.txt'), `short\n${'c'.repeat(50_000)}\n`);
+      const { files, cut } = await changesOf(folder, git);
+      assert.equal(cut, false);
+      const [blank, fresh, min] = files;
+      assert.deepEqual(blank!.hunks[0]!.lines.map((line) => [line.sign, line.was, line.is, line.text]), [[' ', 1, 1, 'one'], [' ', 2, 2, ''], [' ', 3, 3, 'three'], ['-', 4, null, 'four'], ['+', null, 4, 'FOUR']]);
+      assert.deepEqual([min!.cut, min!.hunks[0]!.lines.map((line) => line.text.length)], [true, [MAX_LINE_CHARS, MAX_LINE_CHARS]]);
+      assert.deepEqual([fresh!.cut, fresh!.added, fresh!.hunks[0]!.lines.map((line) => line.text.length)], [true, 2, [5, MAX_LINE_CHARS]]);
+
+      for (let at = 0; at < MAX_FILES; at += 1) await writeFile(path.join(folder, `more-${String(at).padStart(3, '0')}.txt`), 'x\n');
+      const many = await changesOf(folder, git);
+      assert.deepEqual([many.files.length, many.cut], [MAX_FILES, true]);
+    });
+  });
+
+  test('a repository that names another folder for its files is not read as this folder', async () => {
+    await inRepository(async (other) => {
+      await writeFile(path.join(other, 'private.txt'), 'not of this folder\n');
+      await inRepository(async (folder) => {
+        run(folder, 'config', 'core.worktree', other);
+        assert.deepEqual(await changesOf(folder, git), { missing: 'repository', branch: null, files: [], cut: false });
+      });
+    });
+  });
+
+  test('a repository git does not know, inside this one, is listed as one thing and not read', async () => {
+    await inRepository(async (folder) => {
+      const inner = path.join(folder, 'inner');
+      await mkdir(inner);
+      run(inner, 'init', '-q');
+      await writeFile(path.join(inner, 'x.txt'), 'x\n');
+      assert.deepEqual((await changesOf(folder, git)).files, [{ path: 'inner/', state: 'new', added: 0, removed: 0, binary: false, hunks: [], cut: false }]);
+    });
   });
 
   test('a link git does not know is listed, and what it leads to is not read', async (t) => {

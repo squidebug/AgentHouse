@@ -264,7 +264,12 @@ export function apiRoutes({ env, manager, conversations, delegations, changes, s
     route('GET', '/api/sessions/:session/latest', ({ params }) => conversations.latest(sessionOf(params).id)),
 
     // What is changed in its folder and not committed: asked of git when asked for.
-    route('GET', '/api/sessions/:session/changes', ({ params }) => changes(sessionOf(params).cwd)),
+    // A session started elsewhere is read through Claude's list and its transcript alone: no program is started in its folder.
+    route('GET', '/api/sessions/:session/changes', ({ params }) => {
+      const session = sessionOf(params);
+      if (session.external) throw new HttpError(409, words('외부 세션의 폴더는 읽지 않습니다.', 'The folder of a session started elsewhere is not read.'));
+      return changes(session.cwd);
+    }),
 
     // The skills its conversation was given, read from its transcript when asked for; one of them, to read and to save.
     route('GET', '/api/sessions/:session/skills', async ({ params }) => ({ skills: await skillsOf(sessionOf(params), claudeConfigDir()) })),

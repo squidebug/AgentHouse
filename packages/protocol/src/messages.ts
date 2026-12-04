@@ -115,11 +115,11 @@ export interface ChangedFile {
  * /api/sessions/:id/changes): against the last commit, with the files git does not know yet.
  */
 export interface Changes {
-  /** Why there is nothing to show: no git on PATH, or a folder that is not in a repository. */
-  missing?: 'git' | 'repository';
+  /** Why there is nothing to show: no git on PATH, a folder that is no longer there, or one that is not in a repository. */
+  missing?: 'git' | 'folder' | 'repository';
   /** The branch checked out; null when none is (a detached HEAD). */
   branch: string | null;
   files: ChangedFile[];
-  /** More files changed than `files` has. */
+  /** More changed than `files` has: more files, or something git gave no answer about. */
   cut: boolean;
 }
