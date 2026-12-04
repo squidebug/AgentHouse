@@ -15,6 +15,7 @@ import type { HostClient } from './host-client';
 import { HostRequestError, type CloseResult, type ComposeOutcome } from '../shared/host-protocol';
 import { removeTree } from '../shared/state';
 import { childEnv } from '../shared/child-env';
+import { Faces, facesFile } from './faces';
 import { LinkError, LinkStore, linksFile } from './links';
 import { registryFile, SessionRegistry } from './registry';
 import { LimitsLog, stillValid } from './usage-log';
@@ -67,6 +68,7 @@ async function resolveCwd(requested: string | undefined, fallback: string): Prom
 export class SessionManager extends EventEmitter {
   private readonly registry: SessionRegistry;
   private readonly linkStore: LinkStore;
+  private readonly faces: Faces;
   private readonly usage: LimitsLog;
   /** Plan usage from the log, until sessions report again. */
   private readonly logged: AccountLimits[];
@@ -87,6 +89,7 @@ export class SessionManager extends EventEmitter {
     this.registry.record(host.sessions());
     this.linkStore = new LinkStore(linksFile(host.stateDir));
     this.linkStore.prune(this.known);
+    this.faces = new Faces(facesFile(host.stateDir));
     this.onChange = () => {
       this.registry.record(host.sessions());
       this.emit('change');
@@ -281,10 +284,10 @@ export class SessionManager extends EventEmitter {
     return this.options.host.get(id) ?? this.registry.get(id) ?? this.external?.get(id);
   }
 
-  /** The host's sessions, the ended ones from earlier hosts and the ones started elsewhere, in the order they started. */
+  /** The host's sessions, the ended ones from earlier hosts and the ones started elsewhere, in the order they started, each with the number of its character. */
   list(): SessionInfo[] {
     const live = this.options.host.sessions();
-    return [...live, ...this.registry.past(live), ...(this.external?.list() ?? [])].sort((a, b) => a.startedAt - b.startedAt);
+    return this.faces.of([...live, ...this.registry.past(live), ...(this.external?.list() ?? [])].sort((a, b) => a.startedAt - b.startedAt));
   }
 
   /**

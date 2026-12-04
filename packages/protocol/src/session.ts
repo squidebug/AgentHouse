@@ -290,6 +290,11 @@ export interface SessionInfo {
   /** The session host still has its terminal: it runs, or it ended while that host stayed up. */
   screen: boolean;
   status: SessionStatus;
+  /**
+   * Which character it has in the page: a number the web server gives each session it lists and
+   * keeps for it. The session host knows none.
+   */
+  face?: number;
   telemetry: SessionTelemetry;
   /** The transcripts this session wrote, oldest first; empty when the CLI reports none. */
   transcripts: TranscriptSegment[];

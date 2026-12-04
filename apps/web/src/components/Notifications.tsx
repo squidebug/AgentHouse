@@ -5,6 +5,8 @@ import { t } from '../strings';
 import { v } from '../theme/tokens';
 import { ExternalMark, SessionSubtitle } from './Details';
 import { BellIcon } from './icons';
+import { sessionFace, sessionMood } from '../workspace/characters';
+import { Character } from './Character';
 import { StatusIcon } from './StatusIcon';
 
 interface Props {
@@ -83,6 +85,7 @@ export function Notifications({ waiting, onOpen, notifyDone, onNotifyDone, exter
                 sx={{ gap: '10px', px: 1, py: '6px', borderRadius: '8px' }}
               >
                 <StatusIcon status={session.status} />
+                <Character face={sessionFace(session)} mood={sessionMood(session.status)} size={20} />
                 <Box sx={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
                     <Typography noWrap sx={{ minWidth: 0, fontWeight: 500 }}>

@@ -19,6 +19,8 @@ import { ConversationView } from './conversation/ConversationView';
 import type { DelegateTarget, DelegationView } from './conversation/source';
 import { AgentSubtitle, agentDetails, agentTitle, Details, ExternalMark, SessionSubtitle, sessionDetails } from './Details';
 import { FlowView } from './FlowView';
+import { agentMood, faceOfAgent, sessionFace, sessionMood } from '../workspace/characters';
+import { Character } from './Character';
 import { BackIcon, ChatIcon, ChevronIcon, CloseIcon, DelegateIcon, FlowIcon, Grip, TerminalIcon } from './icons';
 import { AgentStatusIcon, StatusIcon } from './StatusIcon';
 import { switchSide, switchTrack } from './switch';
@@ -77,6 +79,7 @@ function DelegateChip({ child }: { child: SessionInfo }) {
       sx={{ ...chipSx, boxShadow: over ? `0 0 0 2px ${v.primary}` : 'none', bgcolor: over ? v.dropBg : v.surface2 }}
     >
       <StatusIcon status={child.status} size={12} />
+      <Character face={sessionFace(child)} mood={sessionMood(child.status)} size={16} />
       <DelegateIcon size={13} style={{ flex: 'none', color: v.primary }} />
       {child.title}
     </ButtonBase>
@@ -112,6 +115,7 @@ function AgentChips({ session, parentId }: { session: SessionInfo; parentId: str
             sx={chipSx}
           >
             <AgentStatusIcon agent={agent} size={12} />
+            <Character face={faceOfAgent(session, agent.id)} mood={agentMood(agent)} size={16} />
             {agent.agentType}
           </ButtonBase>
         </Tooltip>
@@ -130,12 +134,20 @@ export interface Tab {
 const agentOf = ({ pane, session }: Tab) => (pane.agentId ? session.agents.find((agent) => agent.id === pane.agentId) : undefined);
 const titleOf = (tab: Tab) => (tab.pane.agentId ? (agentOf(tab) ? agentTitle(agentOf(tab)!) : t.subagent) : tab.session.title);
 
+/** The character of what a pane shows: its sub-agent's, or its session's. */
+function Who({ tab, size }: { tab: Tab; size: number }) {
+  const agent = agentOf(tab);
+  if (tab.pane.agentId) return agent ? <Character face={faceOfAgent(tab.session, agent.id)} mood={agentMood(agent)} size={size} /> : null;
+  return <Character face={sessionFace(tab.session)} mood={sessionMood(tab.session.status)} size={size} />;
+}
+
 /** What a pane is called, as a row of the tree calls it: its state, its name, and its model under that. */
 function Name({ tab, on }: { tab: Tab; on: boolean }) {
   const agent = agentOf(tab);
   return (
     <>
       {agent ? <AgentStatusIcon agent={agent} /> : <StatusIcon status={tab.session.status} />}
+      <Who tab={tab} size={20} />
       <Box component="span" sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left' }}>
         <Typography noWrap sx={{ maxWidth: '100%', fontWeight: on ? 600 : 500 }}>
           {titleOf(tab)}
@@ -412,6 +424,7 @@ export const PaneStack = memo(function PaneStack({ stackId, tabs, theme, windows
         {single ? (
           <>
             {agent ? <AgentStatusIcon agent={agent} /> : <StatusIcon status={session.status} />}
+            <Who tab={shown} size={24} />
             <ButtonBase
               onClick={() => dispatch({ type: 'focus', paneId: pane.id })}
               sx={{ flex: 1, minWidth: 0, flexDirection: 'column', alignItems: 'flex-start', textAlign: 'left', borderRadius: '6px' }}

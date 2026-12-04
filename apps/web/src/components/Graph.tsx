@@ -12,6 +12,8 @@ import { AgentSubtitle, agentTitle, ExternalMark, SessionSubtitle } from './Deta
 import { Axis, BAR_SX, Legend } from './FlowView';
 import { ChevronIcon, ClockIcon, DelegateIcon, LinkIcon } from './icons';
 import { useNow } from './now';
+import { agentMood, faceOfAgent, sessionFace, sessionMood } from '../workspace/characters';
+import { Character } from './Character';
 import { AgentStatusIcon, StatusIcon, TaskStatusIcon } from './StatusIcon';
 import { switchSide, switchTrack } from './switch';
 
@@ -56,6 +58,8 @@ function Face({ node, wide = false }: { node: Exclude<GraphNode, { kind: 'fold' 
     <>
       {node.kind === 'session' && <StatusIcon status={node.session.status} />}
       {node.kind === 'agent' && <AgentStatusIcon agent={node.agent} />}
+      {node.kind === 'session' && <Character face={sessionFace(node.session)} mood={sessionMood(node.session.status)} size={20} />}
+      {node.kind === 'agent' && <Character face={faceOfAgent(node.session, node.agent.id)} mood={agentMood(node.agent)} size={16} />}
       {node.kind === 'task' && <TaskStatusIcon task={node.task} />}
       {node.kind === 'schedule' && <ClockIcon role="img" aria-label={t.scheduled} size={14} style={{ flex: 'none', color: v.on2 }} />}
       <Box component="span" sx={{ flex: wide ? 1 : '0 1 auto', minWidth: 0, display: 'flex', flexDirection: 'column', textAlign: 'left' }}>

@@ -14,6 +14,8 @@ import { useGlide } from './glide';
 import { ChevronIcon, ClockIcon, DelegateIcon, LinkIcon, PlusIcon } from './icons';
 import { fresh, Gauge, resetText, tone } from './LimitsChip';
 import { useNow } from './now';
+import { sessionFace, sessionMood } from '../workspace/characters';
+import { Character } from './Character';
 import { AgentStatusIcon, StatusIcon, TaskStatusIcon } from './StatusIcon';
 
 // How long things have been as they are is told to the minute: often enough to keep that true.
@@ -262,6 +264,9 @@ const Card = memo(function Card({ session, parent, delegated, now, onOpen }: Car
           ))}
       </Box>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+        <Box component="span" sx={{ flex: 'none', display: 'inline-flex', mr: '4px' }}>
+          <Character face={sessionFace(session)} mood={sessionMood(session.status)} size={24} />
+        </Box>
         <Typography noWrap sx={{ minWidth: 0, fontSize: 14, lineHeight: '20px', fontWeight: 600, color: ended ? v.on2 : v.on }}>
           {session.title}
         </Typography>

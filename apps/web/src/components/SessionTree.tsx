@@ -15,6 +15,8 @@ import { AgentSubtitle, agentDetails, agentTitle, Details, ExternalMark, schedul
 import { ChevronIcon, ClockIcon, DelegateIcon, Grip, LinkIcon, PlusIcon } from './icons';
 import { keySx } from './key';
 import { LibraryButtons } from './Library';
+import { agentMood, faceOfAgent, sessionFace, sessionMood } from '../workspace/characters';
+import { Character } from './Character';
 import { AgentStatusIcon, StatusIcon, TaskStatusIcon } from './StatusIcon';
 
 // Each level of nesting moves a row this far in.
@@ -92,6 +94,7 @@ const AgentRow = memo(function AgentRow({ session, agent, depth, shown, current 
         <Grip className="ah-grip" />
         <Connector />
         <AgentStatusIcon agent={agent} />
+        <Character face={faceOfAgent(session, agent.id)} mood={agentMood(agent)} size={16} />
         <ButtonBase
           onClick={() => dispatch({ type: 'open', sessionId: session.id, mode: 'flow', focusAgent: agent.id })}
           aria-label={t.open(title)}
@@ -334,6 +337,7 @@ const SessionBranch = memo(
           <Grip className="ah-grip" />
           {depth > 0 && <Connector />}
           <StatusIcon status={session.status} />
+          <Character face={sessionFace(session)} mood={sessionMood(session.status)} size={20} />
           <ButtonBase
             onClick={() => dispatch({ type: 'open', sessionId: session.id })}
             aria-label={t.open(session.title)}
