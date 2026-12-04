@@ -37,6 +37,8 @@ export interface Tokens {
   /** The edge of a card that waits for the user: between the color of waiting and its container. */
   warnEdge: string;
   done: string;
+  /** A fill under a line that came, in what is changed: the color of what ended well, as `errorContainer` is the fill of a line that went. */
+  doneContainer: string;
   dropBg: string;
   /** Tooltips and notices: the other mode's surface. */
   inverse: string;
@@ -87,6 +89,7 @@ function build(dark: boolean): Tokens {
   // Material 3 has no warning role; these keep 4.5:1 against their containers.
   const warn = dark ? '#ffb77c' : '#9a4f00';
   const warnContainer = dark ? '#5a3000' : '#ffe0c7';
+  const done = dark ? '#9ccfb4' : '#2f6a52';
   return {
     bg: hex(dark ? M.surface : M.surfaceContainerLow),
     // The light page is two tones from `surface2`, too few to tell a fill from it.
@@ -114,7 +117,8 @@ function build(dark: boolean): Tokens {
     onWarnContainer: dark ? '#ffdcc2' : '#4f2600',
     // An edge is no text: nearer to the container in light, where the color of waiting is dark, than in dark.
     warnEdge: between(warn, warnContainer, dark ? 0.78 : 0.62),
-    done: dark ? '#9ccfb4' : '#2f6a52',
+    done,
+    doneContainer: veil(done, 0.13),
     dropBg: dark ? 'rgba(169, 199, 255, 0.10)' : 'rgba(43, 94, 167, 0.07)',
     inverse: hex(M.inverseSurface),
     onInverse: hex(M.inverseOnSurface),
@@ -154,6 +158,7 @@ const VAR_NAMES: Record<keyof Tokens, string> = {
   onWarnContainer: '--ah-on-warn-container',
   warnEdge: '--ah-warn-edge',
   done: '--ah-done',
+  doneContainer: '--ah-done-container',
   dropBg: '--ah-drop-bg',
   inverse: '--ah-inverse',
   onInverse: '--ah-on-inverse',

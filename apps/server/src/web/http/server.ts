@@ -8,6 +8,7 @@ import { AUTH_REQUIRED, LOGIN_EXPIRED, type ApiError, type LoginResult } from '@
 import type { Runtime } from '../../shared/own-node';
 import { webLogger } from '../../shared/state';
 import { readAppSettings, writeAppSettings } from '../app-settings';
+import { changesOf, gitProgram } from '../changes';
 import { Conversations } from '../conversations';
 import { Delegations, delegationsFile } from '../delegations';
 import { EnvService } from '../doctor';
@@ -217,7 +218,9 @@ export async function createAgentHouseServer(options: ServerOptions): Promise<Ag
     if (!on) manager.forgetExternal();
     sockets.broadcast({ type: 'external', on });
   };
-  const routes = apiRoutes({ env, manager, conversations, delegations, setExternal });
+  // git is looked for where the CLIs are: on this process's PATH, or where a check says.
+  const changes = (cwd: string) => changesOf(cwd, gitProgram(options.cliPath === undefined ? process.env : { ...process.env, PATH: options.cliPath }));
+  const routes = apiRoutes({ env, manager, conversations, delegations, changes, setExternal });
 
   // Nothing of this server may stay behind, still taking host events and writing its files.
   const closeServices = () => {

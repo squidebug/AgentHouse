@@ -3,7 +3,7 @@
 // what it refuses. Who may ask at all (Host, login, Origin) is decided before a
 // request gets here, in server.ts.
 import type { IncomingMessage } from 'node:http';
-import type { ApiError, ComposeResult, SessionInfo, TextFile, UsageHistory } from '@agenthouse/protocol';
+import type { ApiError, Changes, ComposeResult, SessionInfo, TextFile, UsageHistory } from '@agenthouse/protocol';
 import { memoryFiles } from '../../claude/memory';
 import { FileError, MAX_FILE_BYTES, readText, writeText } from '../../claude/notes';
 import { claudeConfigDir } from '../../claude/settings';
@@ -170,12 +170,14 @@ export interface ApiServices {
   manager: SessionManager;
   conversations: Conversations;
   delegations: Delegations;
+  /** What is changed in a folder's repository and not committed, as git tells it. */
+  changes(cwd: string): Promise<Changes>;
   /** Watches the sessions started outside AgentHouse from now on, or stops: kept, and told to every page. */
   setExternal(on: boolean): void;
 }
 
 /** The table. Every route is for a caller that is logged in; one that changes anything, for the page's own origin. */
-export function apiRoutes({ env, manager, conversations, delegations, setExternal }: ApiServices): Route[] {
+export function apiRoutes({ env, manager, conversations, delegations, changes, setExternal }: ApiServices): Route[] {
   /** The session an address names; refused when there is none. */
   const sessionOf = (params: { session: string }): SessionInfo => {
     const session = manager.get(params.session);
@@ -260,6 +262,9 @@ export function apiRoutes({ env, manager, conversations, delegations, setExterna
     }),
     // What it was last asked and what it last said, for a glance: read from the end of its transcript when asked for.
     route('GET', '/api/sessions/:session/latest', ({ params }) => conversations.latest(sessionOf(params).id)),
+
+    // What is changed in its folder and not committed: asked of git when asked for.
+    route('GET', '/api/sessions/:session/changes', ({ params }) => changes(sessionOf(params).cwd)),
 
     // The skills its conversation was given, read from its transcript when asked for; one of them, to read and to save.
     route('GET', '/api/sessions/:session/skills', async ({ params }) => ({ skills: await skillsOf(sessionOf(params), claudeConfigDir()) })),

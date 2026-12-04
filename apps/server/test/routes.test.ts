@@ -30,6 +30,7 @@ const services = {
   },
   conversations: { detail: async (...call: unknown[]) => (note('detail', ...call), { truncated: false }) },
   delegations: {},
+  changes: async (cwd: string) => note('changes', cwd),
   setExternal: (on: boolean) => note('external', on),
 } as unknown as ApiServices;
 const routes = apiRoutes(services);
@@ -48,6 +49,7 @@ describe('the API as a table of routes', () => {
     assert.deepEqual(await ask('GET', '/api/sessions'), { status: 200, body: [{ id: 's1', cwd: '/work/shop' }] });
     assert.deepEqual(await ask('POST', '/api/sessions', { vendor: 'fake', title: 'new' }), { status: 201, body: ['create', { vendor: 'fake', title: 'new' }] });
     assert.deepEqual(await ask('POST', '/api/sessions/s1/end'), { status: 200, body: ['end', 's1'] });
+    assert.deepEqual(await ask('GET', '/api/sessions/s1/changes'), { status: 200, body: ['changes', '/work/shop'] }, 'the changes of the folder the session is in');
   });
 
   test('anything the table has no line for is not found: another method, a longer or shorter address', async () => {

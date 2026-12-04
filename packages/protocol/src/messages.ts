@@ -78,3 +78,48 @@ export const LOGIN_EXPIRED = 'LOGIN_EXPIRED';
  */
 export const SOCKET_PROTOCOL = 'agenthouse';
 export const TOKEN_PROTOCOL_PREFIX = 'ah-token.';
+
+/** A line of a changed place: one that went (`-`), one that came (`+`), or one that stands around them (` `). */
+export interface ChangeLine {
+  sign: '+' | '-' | ' ';
+  /** Its number in the file as it was, and as it is; null on the side that has no such line. */
+  was: number | null;
+  is: number | null;
+  text: string;
+}
+
+/** A place of a file that changed, with the lines around it. */
+export interface ChangeHunk {
+  /** What git says the place is in (a function's first line), if it says. */
+  head: string;
+  lines: ChangeLine[];
+}
+
+export interface ChangedFile {
+  /** Its path from the top of the repository, with `/`. */
+  path: string;
+  /** The path it had, when it was renamed. */
+  from?: string;
+  state: 'changed' | 'new' | 'gone' | 'renamed';
+  added: number;
+  removed: number;
+  /** Not text: it has no lines to show. */
+  binary: boolean;
+  hunks: ChangeHunk[];
+  /** More of it changed than `hunks` has. */
+  cut: boolean;
+}
+
+/**
+ * What is changed in a session's folder and not committed, as git tells it (GET
+ * /api/sessions/:id/changes): against the last commit, with the files git does not know yet.
+ */
+export interface Changes {
+  /** Why there is nothing to show: no git on PATH, or a folder that is not in a repository. */
+  missing?: 'git' | 'repository';
+  /** The branch checked out; null when none is (a detached HEAD). */
+  branch: string | null;
+  files: ChangedFile[];
+  /** More files changed than `files` has. */
+  cut: boolean;
+}

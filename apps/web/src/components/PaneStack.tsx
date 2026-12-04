@@ -1,6 +1,6 @@
 // A stack of the workspace as a card: its panes as tabs where its name was, and
-// the pane on top drawn under them (its terminal, its conversation or its
-// flow). Where what is dragged over it would land is shown on it.
+// the pane on top drawn under them (its terminal, its conversation, its
+// flow or what is changed in its folder). Where what is dragged over it would land is shown on it.
 import { Box, ButtonBase, IconButton, Tooltip, Typography } from '@mui/material';
 import { memo, useCallback, useMemo, type DragEvent } from 'react';
 import { isAgentBusy, type AgentInfo, type SessionInfo, type ThemeMode } from '@agenthouse/protocol';
@@ -15,13 +15,14 @@ import { sameList } from '../workspace/store';
 import { dispatch, dnd, live } from '../workspace/stores';
 import { useDragging, useIsOver, useLive, useWorkspace } from '../workspace/use';
 import { Boundary } from './Boundary';
+import { ChangesView } from './ChangesView';
 import { ConversationView } from './conversation/ConversationView';
 import type { DelegateTarget, DelegationView } from './conversation/source';
 import { AgentSubtitle, agentDetails, agentTitle, Details, ExternalMark, SessionSubtitle, sessionDetails } from './Details';
 import { FlowView } from './FlowView';
 import { agentMood, faceOfAgent, sessionFace, sessionMood } from '../workspace/characters';
 import { Character } from './Character';
-import { BackIcon, ChatIcon, ChevronIcon, CloseIcon, DelegateIcon, FlowIcon, Grip, TerminalIcon } from './icons';
+import { BackIcon, ChangesIcon, ChatIcon, ChevronIcon, CloseIcon, DelegateIcon, FlowIcon, Grip, TerminalIcon } from './icons';
 import { AgentStatusIcon, StatusIcon } from './StatusIcon';
 import { switchSide, switchTrack } from './switch';
 import { TerminalView } from './TerminalView';
@@ -39,14 +40,15 @@ const MODES = [
   { mode: 'terminal', label: t.terminal, Icon: TerminalIcon },
   { mode: 'conversation', label: t.conversation, Icon: ChatIcon },
   { mode: 'flow', label: t.flow, Icon: FlowIcon },
+  { mode: 'changes', label: t.changes, Icon: ChangesIcon },
 ] as const;
 
-/** Terminal, conversation or flow, as a switch in the pane header; only the modes the session has. */
+/** Terminal, conversation, flow or changes, as a switch in the pane header; only the modes the session has. */
 function ModeSwitch({ mode, modes, onChange }: { mode: PaneMode; modes: PaneMode[]; onChange: (mode: PaneMode) => void }) {
   return (
     <Box role="group" sx={{ flex: 'none', ...switchTrack }}>
       {MODES.filter((m) => modes.includes(m.mode)).map(({ mode: value, label, Icon }) => (
-        <Tooltip key={value} title={value === 'flow' ? label : t.withModeShortcut(label)}>
+        <Tooltip key={value} title={value === 'terminal' || value === 'conversation' ? t.withModeShortcut(label) : label}>
           <IconButton
             aria-label={label}
             aria-pressed={mode === value}
@@ -475,7 +477,9 @@ export const PaneStack = memo(function PaneStack({ stackId, tabs, theme, windows
         sx={{ flex: 1, minHeight: 0, m: '0 12px 12px', p: mode !== 'terminal' ? '4px 4px 4px 14px' : '8px 4px 4px 10px', borderRadius: '10px', bgcolor: v.termBg, boxShadow: v.well, overflow: 'hidden' }}
       >
         <Boundary resetKey={`${pane.id}/${pane.sessionId}/${agentId}/${mode}`} fallback={<Typography sx={{ p: 1, color: v.termDim }}>{t.cannotShow}</Typography>}>
-          {mode === 'flow' ? (
+          {mode === 'changes' ? (
+            <ChangesView sessionId={session.id} turn={session.status.value} />
+          ) : mode === 'flow' ? (
             <FlowView session={session} placed={placed} links={links} focusAgent={focusAgent} onOpen={openRow} />
           ) : mode === 'conversation' && hasConversation ? (
             <ConversationView

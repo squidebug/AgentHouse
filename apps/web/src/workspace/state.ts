@@ -126,16 +126,17 @@ function tidy(layout: Layout | null, stackIds: string[], nextNode: number): { la
   return { layout: next, nextNode: node };
 }
 
-/** What a pane shows of its session: the live terminal, the conversation, or the flow (who worked when). */
-export type PaneMode = 'terminal' | 'conversation' | 'flow';
+/** What a pane shows of its session: the live terminal, the conversation, the flow (who worked when), or what is changed in its folder. */
+export type PaneMode = 'terminal' | 'conversation' | 'flow' | 'changes';
 
 /**
  * What a pane can show. A sub-agent: its conversation. A session: its terminal
- * (while the host has it), its conversation (once it has a transcript) and its flow.
+ * (while the host has it), its conversation (once it has a transcript), its flow and what is
+ * changed in its folder.
  */
 export function paneModes(pane: Pick<Pane, 'agentId'>, session: { screen: boolean; transcripts: unknown[] }): PaneMode[] {
   if (pane.agentId) return ['conversation'];
-  return [...(session.screen ? (['terminal'] as const) : []), ...(session.transcripts.length ? (['conversation'] as const) : []), 'flow'];
+  return [...(session.screen ? (['terminal'] as const) : []), ...(session.transcripts.length ? (['conversation'] as const) : []), 'flow', 'changes'];
 }
 
 /** The mode a pane shows: the one chosen for it while it has that, else its first. */
@@ -145,11 +146,11 @@ export const shownMode = (chosen: PaneMode | undefined, modes: PaneMode[]): Pane
 export const isModeShortcut = (key: { code: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean; isComposing?: boolean }) =>
   key.code === 'Backquote' && key.ctrlKey && !key.altKey && !key.metaKey && !key.shiftKey && !key.isComposing;
 
-/** Where the shortcut takes a pane: the terminal to the conversation and back; from the flow, the terminal first. Null when there is nowhere to go. */
+/** Where the shortcut takes a pane: the terminal to the conversation and back; from the flow or the changes, the terminal first. Null when there is nowhere to go. */
 export function switchedMode(mode: PaneMode, modes: PaneMode[]): PaneMode | null {
   const next: PaneMode = mode === 'terminal' ? 'conversation' : 'terminal';
   if (modes.includes(next)) return next;
-  return mode === 'flow' && modes.includes('conversation') ? 'conversation' : null;
+  return mode !== 'conversation' && modes.includes('conversation') ? 'conversation' : null;
 }
 
 export type Drag =
@@ -339,7 +340,7 @@ export function loadWorkspace(storage: Pick<Storage, 'getItem'> | undefined = gl
     const nextPane = Math.max(Number(saved.nextPane) || 1, ...panes.map((p) => Number(p.id.slice(1)) + 1 || 1));
     const modes = (saved.paneMode ?? {}) as Record<string, unknown>;
     const paneMode = Object.fromEntries(
-      panes.filter((p) => modes[p.id] === 'conversation' || modes[p.id] === 'flow').map((p) => [p.id, modes[p.id] as PaneMode]),
+      panes.filter((p) => modes[p.id] === 'conversation' || modes[p.id] === 'flow' || modes[p.id] === 'changes').map((p) => [p.id, modes[p.id] as PaneMode]),
     );
     // Saved before panes could share a place: each gets one, where the grid had it.
     if (!Array.isArray(saved.stacks)) return settle({ ...initialWorkspace, panes, active: active ?? panes[0]?.id ?? null, nextPane, paneMode, ...fromGrid(panes.slice(0, 4)) });

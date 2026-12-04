@@ -3,6 +3,7 @@ import {
   SOCKET_PROTOCOL,
   TOKEN_PROTOCOL_PREFIX,
   type ApiError,
+  type Changes,
   type ChooseCliRequest,
   type CliStatus,
   type ComposeRequest,
@@ -85,6 +86,8 @@ export const api = {
   usage: (since: number) => call<UsageHistory>('GET', `/api/usage?since=${since}`),
   /** What a session was last asked and what it last said, as a few plain words. */
   latest: (id: string) => call<LatestWords>('GET', `/api/sessions/${encodeURIComponent(id)}/latest`),
+  /** What is changed in a session's folder and not committed, as git tells it now. */
+  changes: (id: string) => call<Changes>('GET', `/api/sessions/${encodeURIComponent(id)}/changes`),
   /** The skills a session's conversation was given, with the ones it ran marked. */
   skills: (id: string) => call<{ skills: SkillInfo[] }>('GET', `/api/sessions/${encodeURIComponent(id)}/skills`),
   /** One of the project's or the user's own skills, as text to edit; saved over the version it was loaded as. */

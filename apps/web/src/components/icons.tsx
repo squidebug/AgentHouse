@@ -159,6 +159,20 @@ export const FlowIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** What changed: lines that came over lines that went. */
+export const ChangesIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M12 4.5 V11.5 M8.5 8 H15.5 M8.5 18 H15.5" />
+  </Svg>
+);
+
+/** Asked for again. */
+export const AgainIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M19 12 A7 7 0 1 1 16.9 7 M17 3.5 V7.2 H13.3" />
+  </Svg>
+);
+
 export const BackIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M15 5 L8 12 L15 19" />
