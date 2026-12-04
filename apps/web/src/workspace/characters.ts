@@ -120,6 +120,8 @@ export const ANIMALS: Animal[] = [
 export const SIDE = 16;
 /** What is drawn in ink, whatever the mode: the eyes and a nose lie on the body, not on the page. */
 export const INK = '#23262d';
+/** A drop of sweat, the same in either mode: like a character's colors, it says nothing of the status. */
+export const SWEAT = '#5fb8f0';
 
 // How far round the color wheel the body's colors go in each round after the first, in degrees.
 const TURNS = [0, 180, 90, 270, 45, 225, 135, 315];

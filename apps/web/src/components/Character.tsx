@@ -1,11 +1,11 @@
 // A session's or a sub-agent's character, as dots: its face, the eyes of its
-// mood, and what the mood adds beside it (the letters of sleep, a mark held up
-// while it waits for the user). It stands next to the status, which says the
+// mood, and what the mood adds beside it (drops of sweat at work, the letters
+// of sleep, a mark held up while it waits for the user). It stands next to the status, which says the
 // same in words: so it is for the eye alone. How it moves is in main.tsx's
 // styles, which stand still when the system asks for less motion.
 import { memo } from 'react';
 import { v } from '../theme/tokens';
-import { drawing, EYE_APART, EYES, INK, SIDE, type Mood } from '../workspace/characters';
+import { drawing, EYE_APART, EYES, INK, SIDE, SWEAT, type Mood } from '../workspace/characters';
 
 interface Props {
   /** The number of the character (`SessionInfo.face`, or `agentFace`). */
@@ -26,6 +26,13 @@ export const Character = memo(function Character({ face, mood, size = 20 }: Prop
           {EYES[mood].flatMap(([x, y]) => [<rect key={`l${x}/${y}`} x={x} y={y} width={1} height={1} />, <rect key={`r${x}/${y}`} x={x + EYE_APART} y={y} width={1} height={1} />])}
         </g>
       </g>
+      {mood === 'working' && (
+        <g fill={SWEAT}>
+          {/* A drop flying off each side of the head, one after the other. */}
+          <path className="ah-ch-drop1" d="M-1 2h1v1h-1z M-2 3h2v2h-2z" />
+          <path className="ah-ch-drop2" d="M16 4h1v1h-1z M16 5h2v2h-2z" />
+        </g>
+      )}
       {mood === 'idle' && (
         <g style={{ fill: v.on2 }}>
           {/* A small z, and a larger one above it. */}
