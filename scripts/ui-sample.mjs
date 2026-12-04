@@ -2,7 +2,9 @@
 // Claude Code session: a registry entry as an earlier session host would have
 // left it in sessions.json, and its two transcripts (before and after /clear) in
 // Claude's format. Made-up sessions started outside AgentHouse, and a made-up
-// month of plan usage. Synthetic content only.
+// month of plan usage, and a made-up change in the session folder that is not
+// committed yet. Synthetic content only.
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -22,6 +24,45 @@ pnpm build
 \`\`\`
 
 테스트 하나가 실패합니다. 자세한 내용은 [문서](https://example.com/docs)를 보세요.`;
+
+// The change the answer of running prose below tells of: three files of a made-up project, as they
+// were committed and as they are now.
+const CHANGED = {
+  'src/payment/config.ts': [
+    "// 결제 대행사와 주고받는 설정. 시간은 모두 밀리초다.\nexport const PROVIDER = 'pgway';\nexport const TIMEOUT_MS = 5_000;\nexport const RETRY_DELAY_MS = 200;\nexport const MAX_RETRIES = 3;\n",
+    "// 결제 대행사와 주고받는 설정. 시간은 모두 밀리초다.\nexport const PROVIDER = 'pgway';\nexport const TIMEOUT_MS = 5_000;\nexport const RETRY_DELAY_MS = 2_000;\nexport const MAX_RETRIES = 3;\n",
+  ],
+  'src/payment/retry.test.ts': [
+    "import { expect, it } from 'vitest';\nimport { MAX_RETRIES, RETRY_DELAY_MS } from './config';\nimport { retry } from './retry';\n\nit('정한 횟수만큼 다시 시도한다', async () => {\n  const calls = await retry(() => Promise.reject(new Error('timeout')));\n  expect(calls).toHaveLength(MAX_RETRIES);\n});\n\nit('마지막 재시도 뒤에는 실패를 돌려준다', async () => {\n  await expect(retry(() => Promise.reject(new Error('declined')))).rejects.toThrow('declined');\n});\n",
+    "import { expect, it } from 'vitest';\nimport { MAX_RETRIES, RETRY_DELAY_MS } from './config';\nimport { retry } from './retry';\n\nit('정한 횟수만큼 다시 시도한다', async () => {\n  const calls = await retry(() => Promise.reject(new Error('timeout')));\n  expect(calls).toHaveLength(MAX_RETRIES);\n});\n\nit('재시도 간격이 대행사의 응답 시간보다 길다', () => {\n  const slowest = 1_500;\n  expect(RETRY_DELAY_MS).toBeGreaterThan(slowest);\n});\n\nit('마지막 재시도 뒤에는 실패를 돌려준다', async () => {\n  await expect(retry(() => Promise.reject(new Error('declined')))).rejects.toThrow('declined');\n});\n",
+  ],
+  'docs/payment.md': [
+    '# 결제\n\n## 재시도\n\n실패하면 200밀리초 뒤에 다시 시도한다.\n세 번까지 한다.\n',
+    '# 결제\n\n## 재시도\n\n실패하면 2초 뒤에 다시 시도한다. 간격은 대행사의 응답 시간보다\n길어야 한다(`retry.test.ts`가 지킨다).\n세 번까지 한다.\n',
+  ],
+};
+
+/**
+ * Makes a folder a repository on a branch of its own, with all that is in it committed and the
+ * made-up change above not yet: what the changes view of a session in that folder reads. `git` is
+ * the program to run. Nothing of the developer's own git setup takes part: no name, no hook, no signing.
+ */
+export function writeSampleChange({ git, cwd }) {
+  const run = (...args) =>
+    execFileSync(git, ['-c', 'user.name=ui-check', '-c', 'user.email=ui-check@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', '-c', `core.hooksPath=${path.join(cwd, '.git', 'no-hooks')}`, ...args], { cwd, stdio: 'ignore' });
+  const write = (at) => {
+    for (const [name, versions] of Object.entries(CHANGED)) {
+      mkdirSync(path.dirname(path.join(cwd, name)), { recursive: true });
+      writeFileSync(path.join(cwd, name), versions[at]);
+    }
+  };
+  run('init', '-q');
+  run('symbolic-ref', 'HEAD', 'refs/heads/fix/retry-delay');
+  write(0);
+  run('add', '-A');
+  run('commit', '-q', '--no-verify', '-m', 'sample');
+  write(1);
+}
 
 /** An answer of running prose, as an agent writes one: five paragraphs, fourteen sentences, two names in code. */
 export const PROSE = [

@@ -3,7 +3,8 @@
 // with the fake agent: the login, a session in a pane, a message through the
 // composer and its turn in the pane's conversation view, an ended session that
 // an earlier session host left in sessions.json (ui-sample.mjs) with an answer
-// of running prose in its conversation, sub-agents,
+// of running prose in its conversation, sub-agents, what is changed in the
+// session folder (a made-up change, read by the git of the machine if it has one),
 // groups, the dashboard and the usage screen (and the panes' size after each),
 // delegation, the graph of all sessions (who is under whom, and when each
 // worked), a session ended and started again where it stopped, and sessions
@@ -17,14 +18,14 @@
 // inside Electron, as the desktop app runs them; the page is in Chrome either way.
 //   pnpm build && pnpm ui:check [-- --out <folder> [--before <folder>]] [-- --headed] [-- --runtime electron]
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { chromium } from 'playwright-core';
 import { serverRuntime } from './server-runtime.mjs';
 import { writePage } from './ui-page.mjs';
-import { PROSE, writeOutsideSessions, writeSampleSession, writeUsageLog } from './ui-sample.mjs';
+import { PROSE, writeOutsideSessions, writeSampleChange, writeSampleSession, writeUsageLog } from './ui-sample.mjs';
 
 const flag = (name) => {
   const i = process.argv.indexOf(name);
@@ -56,6 +57,7 @@ const SCENES = {
   prose: '줄글로 쓴 답',
   'prose-written': '줄글로 쓴 답 · 스위치를 끔',
   flow: '흐름 보기',
+  changes: '변경 보기',
   agents: '서브에이전트',
   group: '묶음',
   notifications: '알림',
@@ -102,6 +104,15 @@ const skillPath = path.join(work, '.claude', 'skills', 'ping-pong', 'SKILL.md');
 mkdirSync(path.dirname(skillPath), { recursive: true });
 writeFileSync(skillPath, '---\nname: ping-pong\ndescription: Replies with the word pong.\n---\n\nReply with exactly the word: pong\n');
 writeFileSync(path.join(work, 'CLAUDE.md'), '# ui-check\n\nAnswer in one line.\n');
+// The session folder as a repository with a change that is not committed, for the changes view: made
+// with the git of the machine, found on PATH as the server finds it. Without one that scene is left out.
+const git =
+  (process.env.PATH ?? '')
+    .split(path.delimiter)
+    .filter((dir) => path.isAbsolute(dir))
+    .map((dir) => path.join(dir, process.platform === 'win32' ? 'git.exe' : 'git'))
+    .find((file) => existsSync(file)) ?? null;
+if (git) writeSampleChange({ git, cwd: work });
 
 /** A stand-in Claude Code that answers --version like the real one, installed as npm would; the file to choose. */
 function installFakeClaude(bin, version) {
@@ -479,6 +490,38 @@ try {
   check((await marked()) === 'Plan the change', 'and back to the flow, the agent it came from pointed out', await marked());
   await settle();
   await page.screenshot({ path: path.join(out, 'flow-light.png') });
+
+  // What is changed in the session's folder and not committed: a file to a row, its changed places under it.
+  if (git) {
+    const pane = page.getByRole('region', { name: 'ui-agents', exact: true });
+    const flowBox = JSON.stringify(round(await pane.boundingBox()));
+    await pane.getByRole('button', { name: '변경', exact: true }).click();
+    const fileRow = (name) => pane.getByRole('button', { name: new RegExp(name.replace('.', '\\.')) });
+    await fileRow('config.ts').waitFor({ timeout: 10_000 });
+    const head = (await pane.getByText('커밋하지 않은 변경', { exact: true }).locator('..').innerText()).replace(/\s+/g, ' ');
+    check(head.includes('fix/retry-delay · 파일 3') && head.includes('+8') && head.includes(`${String.fromCharCode(0x2212)}2`), 'the changes view names the branch, and counts the files and the lines that came and went', head);
+    check((await pane.getByRole('button', { expanded: true }).count()) === 3, 'a few small files show their places at first');
+    const went = pane.getByText('export const RETRY_DELAY_MS = 200;', { exact: true });
+    const came = pane.getByText('export const RETRY_DELAY_MS = 2_000;', { exact: true });
+    const fill = (line) => line.evaluate((el) => getComputedStyle(el.parentElement).backgroundColor);
+    check((await went.isVisible()) && (await came.isVisible()) && (await fill(went)) !== (await fill(came)), 'a line that went and the line that came in its place, each with its own fill', `${await fill(went)} / ${await fill(came)}`);
+    check((await went.locator('..').innerText()).replace(/\s+/g, ' ').startsWith('4 \u2212'), 'a line carries its number in the file', JSON.stringify(await went.locator('..').innerText()));
+    await fileRow('config.ts').click();
+    check(!(await went.isVisible()) && (await pane.getByText("it('재시도 간격이 대행사의 응답 시간보다 길다', () => {", { exact: true }).isVisible()), 'a row folds its file, and the others stay open');
+    await fileRow('config.ts').click();
+    await went.waitFor({ timeout: 5000 });
+    check(JSON.stringify(round(await pane.boundingBox())) === flowBox, 'the pane is the size it was with its flow', flowBox);
+    await settle();
+    await page.screenshot({ path: path.join(out, 'changes-light.png') });
+    await page.getByRole('button', { name: '다크 모드' }).click();
+    await settle();
+    await page.screenshot({ path: path.join(out, 'changes-dark.png') });
+    await page.getByRole('button', { name: '라이트 모드' }).click();
+    await pane.getByRole('button', { name: '흐름', exact: true }).click();
+    await flow.waitFor({ timeout: 5000 });
+  } else {
+    console.log('INFO  no git on PATH: the changes view is not checked');
+  }
 
   // Grouping: a session dragged onto another one at the top goes under it, and stays there.
   const row = (title) => page.locator('.ah-row', { has: page.getByRole('button', { name: `${title} 열기`, exact: true }) });
