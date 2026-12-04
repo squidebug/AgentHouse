@@ -441,6 +441,10 @@ try {
   await ready('ui-agents');
   await box.fill('start agents please');
   await box.press('Control+Enter');
+  // Each session has a character next to its state, and two sessions that run have two different ones.
+  const characterOf = (title) => page.locator('.ah-row', { has: page.getByRole('button', { name: `${title} 열기`, exact: true }) }).first().locator('svg.ah-ch').first().evaluate((el) => [...el.querySelectorAll('.ah-ch-body > rect')].map((dot) => `${dot.getAttribute('x')},${dot.getAttribute('y')},${dot.getAttribute('fill')}`).join(' '));
+  const [oneFace, otherFace] = [await characterOf('ui-check'), await characterOf('ui-agents')];
+  check(oneFace.length > 0 && otherFace.length > 0 && oneFace !== otherFace, 'two sessions have a character each in the tree, and not the same one');
   const nestedRow = tree.getByRole('button', { name: 'Check the tests 열기' });
   await nestedRow.waitFor({ timeout: 10_000 });
   const indent = async (name) => tree.getByRole('button', { name }).evaluate((el) => el.parentElement.getBoundingClientRect().left + parseFloat(getComputedStyle(el.parentElement).paddingLeft));
