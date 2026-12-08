@@ -247,11 +247,13 @@ export class Session extends EventEmitter {
   }
 
   /**
-   * node-pty (Windows, built-in ConPTY) frees the pseudoconsole handle and its
-   * output worker thread only in kill(); after a natural exit they stay open,
-   * leak per session and keep Node alive. kill() would also fork a helper to list
-   * the console's processes, which fails noisily once they are gone, so that
-   * step is skipped: the process tree has already ended.
+   * node-pty (Windows, built-in ConPTY) ends its output worker thread only in
+   * kill(); after a natural exit it stays, one per session, and keeps Node alive.
+   * kill() would also fork a helper to list the console's processes, which fails
+   * noisily once they are gone, so that step is skipped: the process tree has
+   * already ended. The pseudoconsole is not closed by this: node-pty 1.1.0 has
+   * dropped its record of the terminal by then, and the console host of an
+   * ended session (conhost.exe) stays until this process ends.
    */
   private releasePty(): void {
     const agent = (this.pty as unknown as { _agent?: { _getConsoleProcessList?: () => Promise<number[]> } })._agent;
