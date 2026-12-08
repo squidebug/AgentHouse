@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket from 'ws';
 import { HostClient } from '../src/web/host-client';
 import { createSessionHost, type SessionHost } from '../src/host/server';
@@ -14,6 +14,8 @@ import type { Runtime } from '../src/shared/own-node';
 import { createAgentHouseServer, type AgentHouseServer } from '../src/web/http/server';
 
 export const fakeAgentPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-agent.mjs');
+/** The stand-in for the Codex CLI: what it does is said at its top. */
+export const fakeCodexPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-codex.mjs');
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -200,16 +202,30 @@ export function installFakeClaude(bin: string, version = '9.9.9'): string {
     "else if (args === 'auth status --json') console.log(JSON.stringify({ loggedIn: true }));",
     '',
   ].join('\n');
+  return installScript(bin, 'claude', source);
+}
+
+/**
+ * The stand-in Codex (`fixtures/fake-codex.mjs`) installed in `bin` the same way, as the version
+ * given: the environment check finds it, and a session of it runs in a terminal. Returns the file to run.
+ */
+export function installFakeCodex(bin: string, version = '0.174.0'): string {
+  const source = ['#!/usr/bin/env node', `process.env.FAKE_CODEX_VERSION = ${JSON.stringify(version)};`, `import(${JSON.stringify(pathToFileURL(fakeCodexPath).href)});`, ''].join('\n');
+  return installScript(bin, 'codex', source);
+}
+
+/** A script as npm installs a CLI of that name in `bin`: a .cmd shim to it on Windows, an executable elsewhere. */
+function installScript(bin: string, name: string, source: string): string {
   mkdirSync(bin, { recursive: true });
   if (process.platform === 'win32') {
-    const script = path.join(bin, 'node_modules', 'fake-claude', 'cli.js');
+    const script = path.join(bin, 'node_modules', `fake-${name}`, 'cli.js');
     mkdirSync(path.dirname(script), { recursive: true });
     writeFileSync(script, source);
-    const shim = path.join(bin, 'claude.cmd');
-    writeFileSync(shim, '@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\fake-claude\\cli.js" %*\r\n');
+    const shim = path.join(bin, `${name}.cmd`);
+    writeFileSync(shim, `@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\fake-${name}\\cli.js" %*\r\n`);
     return shim;
   }
-  const file = path.join(bin, 'claude');
+  const file = path.join(bin, name);
   writeFileSync(file, source);
   chmodSync(file, 0o755);
   return file;

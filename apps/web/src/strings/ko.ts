@@ -136,7 +136,18 @@ export const ko = {
     exited: '종료',
   } satisfies Record<StatusValue, string>,
   // Open: besides these, a reason is a tool's name or an error kind, shown as it is.
-  reason: { interrupted: '중단됨', cleared: '새 대화', question: '질문', plan: '계획 확인', elicitation: '입력 요청' } as Record<string, string>,
+  reason: {
+    interrupted: '중단됨',
+    cleared: '새 대화',
+    question: '질문',
+    plan: '계획 확인',
+    elicitation: '입력 요청',
+    // What Codex asks as it starts, and its login.
+    trust: '폴더 신뢰 확인',
+    hooks: 'hook 확인',
+    update: '업데이트 확인',
+    auth: '로그인 필요',
+  } as Record<string, string>,
   error: '오류',
   statusLabel: '상태',
   context: '컨텍스트',

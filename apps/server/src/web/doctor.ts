@@ -3,8 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { VENDOR_NAMES, type CliInstall, type CliStatus, type EnvMessage, type EnvReport, type Vendor } from '@agenthouse/protocol';
 import { claudeHookBlocker } from '../claude/settings';
+import { STATE_REPORT_SINCE } from '../codex/versions';
 import { hostBuildId } from '../shared/build';
 import type { Runtime } from '../shared/own-node';
+import { versionAtLeast } from '../shared/version';
 import { readAppSettings, writeAppSettings } from './app-settings';
 import { claudeLoggedIn, codexLoggedIn, detectVersion, identify } from './cli/probe';
 import { installKey, needsNode, resolveChosen, resolveCli, type ResolvedCommand, type Where } from './cli/resolve';
@@ -153,6 +155,16 @@ function messagesFor(report: Facts, blocker: HookBlocker, lang: Lang): EnvMessag
     } else if (blocker === 'user') {
       messages.push({ id: 'ENV_CLAUDE_HOOKS_DISABLED', level: 'warn', text: say('Claude 설정의 disableAllHooks 때문에 상태와 사용량을 볼 수 없습니다. 터미널은 그대로 쓸 수 있습니다.', "disableAllHooks in Claude's settings keeps its status and usage from being shown. The terminal works as it is.") });
     }
+  }
+  // The Codex that sessions run with, when it is one from before it told its terminal its state.
+  const runs = codex.selected === null ? undefined : codex.installs[codex.selected];
+  if (runs?.version && !versionAtLeast(runs.version, STATE_REPORT_SINCE)) {
+    const since = STATE_REPORT_SINCE.join('.');
+    messages.push({
+      id: 'ENV_CODEX_NO_STATE',
+      level: 'info',
+      text: say(`Codex CLI ${runs.version} 버전은 상태를 알리지 않습니다. 상태와 승인 대기는 ${since}부터 보입니다.`, `Codex CLI ${runs.version} does not report its state. Status and approvals show from ${since} on.`),
+    });
   }
   if (report.node.eol) {
     messages.push({ id: 'ENV_NODE_EOL', level: 'info', text: say(`Node.js ${report.node.major}은 보안 지원이 끝난 버전입니다.`, `Node.js ${report.node.major} no longer gets security fixes.`) });

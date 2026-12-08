@@ -218,10 +218,24 @@ test('a conversation to go on with is resumed under its own id, with the name Cl
   for (const bad of ['--dangerously-skip-permissions', 'latest', '']) await assert.rejects(buildLaunch({ vendor: 'claude' }, install, cwd, { resume: bad }), LaunchError);
 });
 
-test('codex options map to its flags', async () => {
-  const spec = await buildLaunch({ vendor: 'codex', model: 'gpt-6.1-sol', effort: 'high' }, { file: 'codex.exe', args: [] }, cwd);
-  assert.deepEqual(spec.args, ['-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort="high"']);
-  assert.equal(spec.vendorSessionId, null);
+const codex = { file: 'codex.exe', args: [] };
+const TITLE = ['-c', "tui.terminal_title=['thread-id']"];
+
+test('codex options map to its flags, with a process of its own and a title that names its conversation', async () => {
+  const spec = await buildLaunch({ vendor: 'codex', model: 'gpt-6.1-sol', effort: 'high' }, { ...codex, version: '0.174.0' }, cwd);
+  assert.deepEqual(spec.args, ['--no-daemon', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort="high"', ...TITLE]);
+  assert.equal(spec.vendorSessionId, null, 'its conversation is named by Codex, once it runs');
+  assert.deepEqual(spec.tempPaths, [], 'no file is written for it');
+});
+
+test('a codex is asked only for what its version has; one whose version is not known counts as recent', async () => {
+  const args = async (version: string | null) => (await buildLaunch({ vendor: 'codex' }, { ...codex, version }, cwd)).args;
+  assert.deepEqual(await args('0.156.0'), ['--no-daemon', ...TITLE]);
+  assert.deepEqual(await args('0.155.4'), TITLE, 'before --no-daemon');
+  assert.deepEqual(await args('0.131.0'), TITLE);
+  assert.deepEqual(await args('0.130.2'), [], 'before a title could name the conversation');
+  assert.deepEqual(await args(null), ['--no-daemon', ...TITLE]);
+  assert.deepEqual((await buildLaunch({ vendor: 'codex' }, codex, cwd)).args, ['--no-daemon', ...TITLE]);
 });
 
 test('invalid values are refused before anything runs', async () => {

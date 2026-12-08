@@ -1,0 +1,366 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import type { ComposeResult, ConversationEntry, ConversationServerMessage, ConversationTurn, DelegationInfo, EntryDetail, EnvReport, LatestWords, SessionInfo } from '@agenthouse/protocol';
+import { isThreadId } from '../src/codex/rollout';
+import { eventually, installFakeCodex, login, openSocket, plain, request, screenText, sleep, startServer, waitFor, type Socket, type TestServer } from './helpers';
+
+// The stand-in Codex writes its conversations only under a CODEX_HOME, never into ~/.codex; the
+// fake agent, which hands work to it here, writes its own only under a CLAUDE_CONFIG_DIR.
+const scratch = mkdtempSync(path.join(os.tmpdir(), 'agenthouse-codex-'));
+const home = path.join(scratch, 'codex-home');
+process.env.CODEX_HOME = home;
+process.env.CLAUDE_CONFIG_DIR = path.join(scratch, 'claude-config');
+const bin = path.join(scratch, 'bin');
+installFakeCodex(bin);
+
+let app: TestServer;
+let headers: Record<string, string>;
+
+before(async () => {
+  app = await startServer({ cliPath: bin });
+  headers = { authorization: await login(app), origin: `http://127.0.0.1:${app.port}` };
+});
+
+after(async () => {
+  await app.close();
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+interface Server {
+  port: number;
+  headers: Record<string, string>;
+}
+const own = (): Server => ({ port: app.port, headers });
+
+const sessionNow = async (id: string, at: Server = own()) => ((await request(at.port, 'GET', '/api/sessions', { headers: at.headers })).json as SessionInfo[]).find((s) => s.id === id);
+const create = async (body: Record<string, unknown> = {}, at: Server = own()) => (await request(at.port, 'POST', '/api/sessions', { headers: at.headers, body: { vendor: 'codex', ...body } })).json as SessionInfo;
+const compose = async (id: string, text: string, at: Server = own()) =>
+  (await request(at.port, 'POST', `/api/sessions/${id}/compose`, { headers: at.headers, body: { text, enterDelayMs: 50, quietMs: 50 } })).json as ComposeResult;
+const until = (id: string, done: (s: SessionInfo) => boolean, at: Server = own()) => eventually(() => sessionNow(id, at), (s) => Boolean(s && done(s)), 10_000);
+const idle = (id: string, at: Server = own()) => until(id, (s) => s.status.value === 'idle', at);
+/** Idle again after a turn that began since `since`. */
+const turnOver = (id: string, since: number) => until(id, (s) => s.status.value === 'idle' && s.status.at > since);
+
+/** What the environment check says of Codex. */
+const codexNotes = async (at: Server = own()) =>
+  ((await request(at.port, 'GET', '/api/env', { headers: at.headers })).json as EnvReport).messages.filter((m) => m.id.startsWith('ENV_CODEX')).map((m) => [m.id, m.level]);
+
+/** A session's terminal, as a page has it: what it shows, and keys typed into it. */
+async function terminal(id: string, at: Server = own()) {
+  const term = await openSocket(at.port, `/ws/session?id=${id}`, at.headers);
+  const shown = () => plain(screenText(term.messages));
+  return {
+    shown,
+    shows: (text: string, ms = 6000) => waitFor(() => shown().includes(text), ms),
+    type: (data: string) => term.ws?.send(JSON.stringify({ type: 'input', data })),
+    close: () => term.ws?.close(),
+  };
+}
+
+/** The view a browser builds from the socket's reset and update messages. */
+function follow(messages: Socket['messages']) {
+  const turns = new Map<number, ConversationTurn>();
+  const entries = new Map<string, ConversationEntry>();
+  for (const raw of messages) {
+    const message = raw as unknown as ConversationServerMessage;
+    if (message.type === 'reset') {
+      turns.clear();
+      entries.clear();
+    }
+    for (const turn of message.turns) turns.set(turn.index, turn);
+    for (const entry of message.entries) entries.set(entry.id, entry);
+  }
+  return { turns: [...turns.values()], entries: [...entries.values()] };
+}
+const kinds = (entries: ConversationEntry[]) => entries.map((e) => (e.kind === 'notice' ? `notice:${e.notice}` : e.kind));
+const conversation = (id: string) => openSocket(app.port, `/ws/conversation?id=${id}`, headers);
+
+/** The answers in a conversation file, in order. */
+function answers(file: string): string[] {
+  let text = '';
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch {
+    return [];
+  }
+  return text
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { payload?: { type?: string; item?: { type?: string; phase?: string; content?: Array<{ text?: string }> } } })
+    .filter((record) => record.payload?.type === 'item_completed' && record.payload.item?.type === 'AgentMessage' && record.payload.item.phase === 'final_answer')
+    .map((record) => record.payload?.item?.content?.[0]?.text ?? '');
+}
+
+describe('a Codex session', () => {
+  test('its state is what it tells its terminal, and its conversation the file it keeps of it', async () => {
+    const created = await create({ title: 'codex', model: 'gpt-6.1-sol', effort: 'low' });
+    assert.deepEqual([created.vendor, created.vendorSessionId, created.transcripts], ['codex', null, []], 'Codex names its conversation itself, once it runs');
+    const started = await idle(created.id);
+    assert.deepEqual([started?.status.value, started?.telemetry.level, started?.transcripts.length], ['idle', 'full', 0], 'it said so; a conversation has no file before its first turn');
+    assert.deepEqual(await codexNotes(), [], 'the environment check has nothing to say of a Codex that tells its state');
+    assert.equal((await openSocket(app.port, `/ws/conversation?id=${created.id}`, headers)).status, 404, 'nothing to show yet');
+
+    // Started with a process of its own, and a title that names its conversation: for this session only.
+    const term = await terminal(created.id);
+    assert.ok(await term.shows('fake-codex ready'));
+    assert.match(term.shown(), /REPORT arg\d=--no-daemon/);
+    assert.match(term.shown(), /REPORT arg\d=tui\.terminal_title=\['thread-id'\]/);
+
+    const sent = await compose(created.id, 'run a tool please');
+    assert.deepEqual([sent.sent, sent.submitted], [true, true]);
+    const after = await until(created.id, (s) => s.status.value === 'idle' && s.transcripts.length === 1 && s.telemetry.contextPct !== null);
+    const transcript = after?.transcripts[0];
+    assert.ok(transcript && isThreadId(transcript.vendorSessionId), 'the conversation has the id Codex gave it');
+    assert.equal(after?.vendorSessionId, transcript.vendorSessionId);
+    assert.ok(transcript.path.startsWith(path.join(home, 'sessions') + path.sep) && transcript.path.endsWith(`-${transcript.vendorSessionId}.jsonl`), transcript.path);
+    assert.deepEqual(after?.telemetry, { level: 'full', model: 'gpt-6.1-sol', effort: 'low', contextPct: 1, contextWindow: 475_000, costUsd: null }, 'what it runs with, from that file');
+    assert.deepEqual([after?.status.reason, after?.status.error], [null, false]);
+    assert.deepEqual(answers(transcript.path), ['fake answer: run a tool please']);
+
+    const socket = await conversation(created.id);
+    assert.equal(socket.status, 101);
+    assert.ok(await waitFor(() => follow(socket.messages).turns[0]?.durationMs != null, 5000));
+    const view = follow(socket.messages);
+    assert.deepEqual(kinds(view.entries), ['prompt', 'tool', 'text']);
+    const [turn] = view.turns;
+    assert.deepEqual([view.turns.length, turn?.model, turn?.effort, turn?.usage.calls, turn?.usage.cacheWrite, turn?.interrupted], [1, 'gpt-6.1-sol', 'low', 1, 15_000, false]);
+    const tool = view.entries[1];
+    assert.deepEqual(tool?.kind === 'tool' && [tool.name, tool.summary, tool.state], ['shell', 'echo fake-tool-output', 'done']);
+    const detail = (await request(app.port, 'GET', `/api/sessions/${created.id}/conversation/${tool!.id}`, { headers })).json as EntryDetail;
+    assert.deepEqual(detail, { input: { command: 'echo fake-tool-output', exit_code: 0 }, text: 'fake-tool-output\n', truncated: false });
+
+    const latest = (await request(app.port, 'GET', `/api/sessions/${created.id}/latest`, { headers })).json as LatestWords;
+    assert.deepEqual([latest.prompt, latest.answer], ['run a tool please', 'fake answer: run a tool please']);
+
+    // The next turn grows the same view.
+    const since = Date.now();
+    await compose(created.id, 'and a patch');
+    await turnOver(created.id, since);
+    assert.ok(await waitFor(() => follow(socket.messages).turns.length === 2 && follow(socket.messages).turns[1]?.durationMs != null, 5000));
+    assert.deepEqual(kinds(follow(socket.messages).entries), ['prompt', 'tool', 'text', 'prompt', 'tool', 'text']);
+    const patch = follow(socket.messages).entries[4];
+    assert.deepEqual(patch?.kind === 'tool' && [patch.name, patch.summary], ['patch', 'notes.txt'], 'a file in its folder by its name there');
+    socket.ws?.close();
+    term.close();
+  });
+
+  test('a long paste shows late in its input: Enter waits until it shows', async () => {
+    const created = await create({ title: 'long paste' });
+    await idle(created.id);
+    // Some 1,300 characters: the stand-in shows them after 0.7 s, and prints before that.
+    const text = Array.from({ length: 30 }, (_, i) => `line ${i + 1} of a long paste, which shows late`).join('\n');
+    const term = await terminal(created.id);
+    const since = Date.now();
+    const sent = await compose(created.id, text);
+    assert.deepEqual([sent.sent, sent.submitted, sent.reason], [true, true, undefined], term.shown());
+    term.close();
+    assert.equal((await turnOver(created.id, since))?.status.value, 'idle');
+    const file = (await sessionNow(created.id))?.transcripts[0]?.path ?? '';
+    assert.deepEqual(answers(file), [`fake answer: ${text}`], 'the whole of it was one prompt');
+  });
+
+  test('Enter comes only once Codex has taken the paste: no prompt is left lying in its input', async () => {
+    const created = await create({ title: 'paste' });
+    await idle(created.id);
+    const term = await terminal(created.id);
+    const texts = ['first line\nsecond line', 'a', 'three words here', '한글도 보낸다'];
+    for (const text of texts) {
+      const since = Date.now();
+      assert.deepEqual([(await compose(created.id, text)).submitted, (await turnOver(created.id, since))?.status.value], [true, 'idle'], text);
+    }
+    const file = (await sessionNow(created.id))?.transcripts[0]?.path ?? '';
+    assert.deepEqual(answers(file), texts.map((text) => `fake answer: ${text}`), 'each was a prompt of its own, whole: none was left in the input for the next to join');
+
+    // The stand-in is as strict as Codex is: an Enter right after the keys of a paste is a line of it.
+    // (Where a paste comes as keys, the line break inside the first text was one already.)
+    const lines = () => term.shown().split('REPORT enter=line').length - 1;
+    const inside = lines();
+    assert.ok(inside <= 1, term.shown());
+    term.type('typed in a hurry');
+    term.type('\r');
+    assert.ok(await waitFor(() => lines() === inside + 1, 5000), 'sent with no wait, the same Enter would not have sent the text');
+    term.close();
+  });
+
+  test('what it waits for shows, and nothing is sent into it', async () => {
+    const created = await create({ title: 'asks' });
+    await idle(created.id);
+    const term = await terminal(created.id);
+
+    await compose(created.id, 'approval please');
+    const asking = await until(created.id, (s) => s.status.value === 'awaiting_permission');
+    assert.deepEqual([asking?.status.value, asking?.status.reason], ['awaiting_permission', null]);
+    const refused = await compose(created.id, 'more work');
+    assert.deepEqual([refused.sent, refused.submitted, refused.reason], [false, false, 'awaiting_permission'], 'it would answer the question');
+    term.type('y');
+    const approved = await until(created.id, (s) => s.status.value === 'idle' && s.status.at > asking!.status.at);
+    assert.deepEqual([approved?.status.reason, approved?.status.error], [null, false]);
+
+    // Refused with Esc: the turn is over, and nothing but its state says so.
+    await compose(created.id, 'approval again');
+    const again = await until(created.id, (s) => s.status.value === 'awaiting_permission');
+    term.type('\x1b');
+    const cut = await until(created.id, (s) => s.status.value === 'idle' && s.status.at > again!.status.at);
+    assert.equal(cut?.status.reason, 'interrupted');
+
+    await compose(created.id, 'a question for you');
+    const question = await until(created.id, (s) => s.status.value === 'awaiting_input');
+    assert.equal(question?.status.reason, 'question');
+    term.type('\r');
+    await until(created.id, (s) => s.status.value === 'idle' && s.status.at > question!.status.at);
+
+    const socket = await conversation(created.id);
+    assert.ok(await waitFor(() => follow(socket.messages).turns.length === 3 && follow(socket.messages).turns[2]?.durationMs != null, 5000));
+    const view = follow(socket.messages);
+    assert.deepEqual(kinds(view.entries), ['prompt', 'text', 'tool', 'text', 'prompt', 'text', 'tool', 'notice:interrupted', 'prompt', 'text', 'tool', 'text']);
+    assert.deepEqual(
+      view.entries.filter((e) => e.kind === 'tool').map((e) => e.kind === 'tool' && e.state),
+      ['done', 'denied', 'done'],
+    );
+    assert.deepEqual(view.turns.map((t) => t.interrupted), [false, true, false]);
+    socket.ws?.close();
+    term.close();
+  });
+
+  test('a turn that failed leaves it idle with Codex\'s word for why, and a turn cut short at work is said to be', async () => {
+    const created = await create({ title: 'fails' });
+    await idle(created.id);
+    await compose(created.id, 'fail this one');
+    const failed = await until(created.id, (s) => s.status.value === 'idle' && s.status.error && s.status.reason !== null);
+    assert.deepEqual([failed?.status.value, failed?.status.error, failed?.status.reason], ['idle', true, 'model_not_found']);
+
+    const term = await terminal(created.id);
+    await compose(created.id, 'slow work');
+    const working = await until(created.id, (s) => s.status.value === 'working');
+    assert.equal(working?.status.error, false, 'the turn before is over');
+    term.type('\x1b');
+    const cut = await until(created.id, (s) => s.status.value === 'idle' && s.status.at > working!.status.at);
+    assert.deepEqual([cut?.status.reason, cut?.status.error], ['interrupted', false]);
+
+    const socket = await conversation(created.id);
+    assert.ok(await waitFor(() => kinds(follow(socket.messages).entries).length === 4, 5000));
+    assert.deepEqual(kinds(follow(socket.messages).entries), ['prompt', 'notice:api_error', 'prompt', 'notice:interrupted']);
+    socket.ws?.close();
+    term.close();
+  });
+
+  test('what it asks as it starts is a dialog: nothing is sent to it until that is answered', async () => {
+    const cwd = mkdtempSync(path.join(scratch, 'untrusted-'));
+    writeFileSync(path.join(cwd, '.fake-codex-untrusted'), '');
+    const created = await create({ title: 'trust', cwd });
+    const asking = await until(created.id, (s) => s.status.value !== 'starting');
+    assert.deepEqual([asking?.status.value, asking?.status.reason], ['awaiting_permission', 'trust']);
+    const refused = await compose(created.id, 'hello');
+    assert.deepEqual([refused.sent, refused.reason], [false, 'awaiting_permission']);
+    const term = await terminal(created.id);
+    assert.ok(!term.shown().includes('hello'), 'nothing was typed into the question');
+    term.type('\r');
+    await idle(created.id);
+    const since = Date.now();
+    assert.equal((await compose(created.id, 'hello')).submitted, true);
+    await turnOver(created.id, since);
+    term.close();
+  });
+
+  test('a selection that stands where its input would be takes nothing, though Codex calls itself idle', async () => {
+    const cwd = mkdtempSync(path.join(scratch, 'selection-'));
+    writeFileSync(path.join(cwd, '.fake-codex-sandbox'), '');
+    const created = await create({ title: 'selection', cwd });
+    assert.equal((await idle(created.id))?.status.value, 'idle', 'as far as Codex says');
+    const term = await terminal(created.id);
+    assert.ok(await term.shows('enter select'));
+    // A text with a number in it: taken as keys, it would choose, and so would its Enter.
+    const refused = await compose(created.id, 'do step 2 first');
+    assert.deepEqual([refused.sent, refused.submitted, refused.reason], [false, false, 'awaiting_input']);
+    await sleep(400);
+    assert.ok(!term.shown().includes('CHOSE'), 'nothing was chosen in it');
+
+    // The user goes back out of it: the input is there, and takes the text.
+    term.type('\x1b');
+    assert.ok(await term.shows('Ask the stand-in'));
+    const since = Date.now();
+    assert.equal((await compose(created.id, 'do step 2 first')).submitted, true);
+    await turnOver(created.id, since);
+    assert.deepEqual(answers((await sessionNow(created.id))?.transcripts[0]?.path ?? ''), ['fake answer: do step 2 first']);
+    assert.ok(!term.shown().includes('CHOSE'));
+    term.close();
+  });
+
+  test('after /new it is in another conversation, with a file of its own once that has a turn', async () => {
+    const created = await create({ title: 'new' });
+    await idle(created.id);
+    await compose(created.id, 'one');
+    const first = await until(created.id, (s) => s.status.value === 'idle' && s.transcripts.length === 1);
+
+    const term = await terminal(created.id);
+    term.type('/new');
+    await sleep(400);
+    term.type('\r');
+    assert.ok(await term.shows('NEW'));
+    assert.equal((await sessionNow(created.id))?.transcripts.length, 1, 'no file yet');
+
+    const since = Date.now();
+    await compose(created.id, 'two');
+    const second = await until(created.id, (s) => s.status.value === 'idle' && s.status.at > since && s.transcripts.length === 2);
+    assert.notEqual(second?.transcripts[1]?.path, first?.transcripts[0]?.path);
+    assert.equal(second?.vendorSessionId, second?.transcripts[1]?.vendorSessionId, 'the conversation it is in now');
+    assert.notEqual(second?.vendorSessionId, first?.vendorSessionId);
+    const socket = await conversation(created.id);
+    assert.ok(await waitFor(() => kinds(follow(socket.messages).entries).length === 5, 5000));
+    assert.deepEqual(kinds(follow(socket.messages).entries), ['prompt', 'text', 'notice:cleared', 'prompt', 'text']);
+    socket.ws?.close();
+    term.close();
+  });
+});
+
+describe('a Codex from before it told its terminal anything', () => {
+  /** A server of its own whose Codex is the stand-in as that version. */
+  async function withCodex(version: string, run: (at: Server) => Promise<void>): Promise<void> {
+    const folder = path.join(scratch, `bin-${version}`);
+    installFakeCodex(folder, version);
+    const older = await startServer({ cliPath: folder });
+    try {
+      await run({ port: older.port, headers: { authorization: await login(older), origin: `http://127.0.0.1:${older.port}` } });
+    } finally {
+      await older.close();
+    }
+  }
+
+  test('it only runs, as far as anything says; its conversation is still found by the title it is given', async () => {
+    await withCodex('0.150.0', async (at) => {
+      const created = await create({ title: 'older' }, at);
+      assert.deepEqual([created.status.value, created.telemetry.level, created.cli.version], ['unobserved', 'minimal', '0.150.0']);
+      assert.deepEqual(await codexNotes(at), [['ENV_CODEX_NO_STATE', 'info']], 'which the environment check says, as a note');
+      const term = await terminal(created.id, at);
+      assert.ok(await term.shows('fake-codex ready'));
+      assert.match(term.shown(), /REPORT arg\d=tui\.terminal_title=\['thread-id'\]/);
+      assert.ok(!term.shown().includes('--no-daemon'), 'not asked for what it does not have');
+
+      assert.equal((await compose(created.id, 'hello there', at)).submitted, true, 'it takes text as any terminal program does');
+      const after = await until(created.id, (s) => s.transcripts.length === 1 && s.telemetry.model !== null, at);
+      assert.deepEqual([after?.status.value, after?.telemetry.model, after?.telemetry.contextPct], ['unobserved', 'gpt-fake', 1], 'the file says what it runs with; nothing says what it is doing');
+      assert.deepEqual(answers(after!.transcripts[0]!.path), ['fake answer: hello there']);
+      term.close();
+    });
+  });
+
+  test('one that cannot name its conversation is given no title to name it in', async () => {
+    await withCodex('0.120.0', async (at) => {
+      const created = await create({ title: 'oldest', effort: 'high' }, at);
+      assert.equal(created.status.value, 'unobserved');
+      const term = await terminal(created.id, at);
+      assert.ok(await term.shows('fake-codex ready'));
+      assert.match(term.shown(), /REPORT arg1=model_reasoning_effort="high"/);
+      assert.ok(!term.shown().includes('terminal_title') && !term.shown().includes('--no-daemon'));
+      assert.equal((await compose(created.id, 'hello', at)).submitted, true);
+      assert.ok(await term.shows('ANSWER'));
+      // Until it has drawn its input again: nothing is still coming when its server is closed.
+      await sleep(400);
+      assert.deepEqual((await sessionNow(created.id, at))?.transcripts, [], 'which file is its conversation, nothing says');
+      term.close();
+    });
+  });
+});

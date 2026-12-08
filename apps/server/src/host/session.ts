@@ -64,10 +64,21 @@ const SNAPSHOT_SCROLLBACK = 2000;
 // Text sent while nobody may be watching waits until the terminal has been left alone this long.
 const TYPING_QUIET_MS = 5000;
 
+// How long a paste may take to show in the input of a CLI that takes it for keys, before its
+// Enter is held back. The longer the paste the later it shows: Codex 0.174.0 on Windows showed
+// 292 characters after 0.3 s and 1,888 after 1.4 s. All of a compose stays under the time the web
+// server gives the host to answer (host-client.ts).
+const PASTE_SHOWS_MS = 2000;
+const PASTE_SHOWS_PER_CHARACTER_MS = 2;
+const PASTE_SHOWS_MAX_MS = 15_000;
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // C0 and C1 control characters but tab and line breaks, and DEL.
 const CONTROL = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g;
+
+/** An input's lines as one text, to tell whether it shows the same as before. */
+const inputText = (lines: readonly string[]): string => lines.join('\n');
 
 /**
  * Text as it goes into a bracketed paste. Control characters are dropped: an
@@ -158,6 +169,8 @@ export class Session extends EventEmitter {
   /** The last screen of an ended CLI, as text: the mirror itself (megabytes of scrollback) is let go. */
   private final: Extract<TerminalServerMessage, { type: 'snapshot' }> | null = null;
   private lastTypedAt = 0;
+  /** The input as it was before a paste that had not shown when its compose gave up waiting; null when none is on its way. */
+  private unshown: string | null = null;
 
   constructor(private readonly options: SessionOptions) {
     super();
@@ -204,6 +217,7 @@ export class Session extends EventEmitter {
     }
     for (const reply of this.colors.scan(data)) this.pty.write(reply);
     this.lastOutputAt = Date.now();
+    this.observer.output(data);
     for (const viewer of this.viewers) viewer.output(data);
   }
 
@@ -344,6 +358,21 @@ export class Session extends EventEmitter {
   }
 
   /**
+   * Until the CLI's input shows something else than it did (the paste it took), or the CLI waits
+   * for something, or the time is up. That it printed something does not tell: Codex prints before
+   * a paste shows. Nor does a screen without its input, which may be one on the way to the next.
+   */
+  private async waitForInput(before: string, maxMs: number): Promise<void> {
+    if (!this.observer.readsScreen) return;
+    const deadline = Date.now() + maxMs;
+    while (Date.now() < deadline && !this.exit && this.observer.acceptsInput()) {
+      const input = await this.shownInput();
+      if (input !== null && inputText(input) !== before) return;
+      await sleep(40);
+    }
+  }
+
+  /**
    * Composer input: paste the whole text, wait until the CLI has settled, then
    * press Enter. Some TUIs treat an Enter that follows a paste too closely as
    * part of the paste (a newline) instead of "submit". One text at a time per
@@ -370,16 +399,48 @@ export class Session extends EventEmitter {
       if (this.exit) return held('exited');
       if (!this.observer.acceptsInput()) return held(this.status.value);
     }
-    if (!enterOnly) {
+    // What its state does not tell: a selection that stands where its input would be. Text and Enter would choose in it.
+    const shown = await this.shownInput();
+    if (shown === null) return held('awaiting_input');
+    const before = inputText(shown);
+    if (enterOnly) {
+      // Enter alone is for a paste that went in before. One that had not shown then is still on its
+      // way while the input is as it was: Enter now would be a line of it.
+      if (this.unshown === before) return held('pasting');
+    } else {
+      const settle = this.observer.pasteSettle;
       this.pty.write(`\x1b[200~${pasteText(text)}\x1b[201~`);
       await sleep(enterDelayMs);
-      await this.waitForQuiet(quietMs, 2000);
+      // A CLI that takes a paste for keys shows it only once they have all come: an Enter before that is one of them.
+      if (settle?.shown) await this.waitForInput(before, Math.min(PASTE_SHOWS_MAX_MS, PASTE_SHOWS_MS + text.length * PASTE_SHOWS_PER_CHARACTER_MS));
+      await this.waitForQuiet(Math.max(quietMs, settle?.quietMs ?? 0), 2000);
       // Checked again right before Enter: a dialog may have opened meanwhile.
       if (this.exit) return { sent: true, submitted: false, reason: 'exited' };
       if (!this.observer.acceptsInput()) return { sent: true, submitted: false, reason: this.status.value };
+      // The input took the paste when it shows something else than before: Enter is for that alone.
+      const after = await this.shownInput();
+      if (after === null) return { sent: true, submitted: false, reason: 'awaiting_input' };
+      if (this.observer.readsScreen && inputText(after) === before) {
+        this.unshown = before;
+        return { sent: true, submitted: false, reason: 'pasting' };
+      }
     }
+    this.unshown = null;
     this.pty.write('\r');
     return { sent: true, submitted: true };
+  }
+
+  /** The CLI's input as its screen shows it now, a line each; null when a CLI that is told by its screen shows none. */
+  private async shownInput(): Promise<string[] | null> {
+    if (!this.observer.readsScreen) return [];
+    const rows = await new Promise<string[]>((resolve) =>
+      // Once all that came is drawn.
+      this.mirror.write('', () => {
+        const buffer = this.mirror.buffer.active;
+        resolve(Array.from({ length: this.mirror.rows }, (_, row) => buffer.getLine(buffer.baseY + row)?.translateToString(true) ?? ''));
+      }),
+    );
+    return this.observer.inputOn(rows);
   }
 
   /**

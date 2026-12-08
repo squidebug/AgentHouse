@@ -13,7 +13,9 @@ import { relayPath } from '../../relay/path';
 import { SESSION_ID } from '../../claude/sessions';
 import { STATUS_EVENTS } from '../../claude/status';
 import { gitBashPath, userStatusLine } from '../../claude/settings';
+import { NO_DAEMON_SINCE, TITLE_THREAD_ID_SINCE } from '../../codex/versions';
 import { ownNode, type Runtime } from '../../shared/own-node';
+import { versionAtLeast } from '../../shared/version';
 import { Told, words, type Words } from '../words';
 import { nodeProgram } from './resolve';
 
@@ -202,7 +204,8 @@ export function sessionTitle(title: string | undefined, cwd: string, taken: read
  */
 export async function buildLaunch(
   opts: LaunchOptions,
-  install: Pick<CliInstall, 'file' | 'args'>,
+  /** `version` decides what a Codex is asked for: one that is not known counts as recent. */
+  install: Pick<CliInstall, 'file' | 'args'> & { version?: string | null },
   cwd: string,
   {
     observe,
@@ -264,10 +267,17 @@ export async function buildLaunch(
   }
 
   if (opts.vendor === 'codex') {
+    // The session works in a process of its own, which ends with it. Left to itself a Codex may start
+    // the background server it shares between its windows, and that one stays when the session is gone.
+    if (versionAtLeast(install.version ?? null, NO_DAEMON_SINCE)) args.push('--no-daemon');
     const chosenModel = model(opts.model);
     if (chosenModel) args.push('-m', chosenModel);
     const effort = pick(opts.effort, CODEX_EFFORTS, EFFORT);
     if (effort) args.push('-c', `model_reasoning_effort="${effort}"`);
+    // Its title is to name the conversation it is in, which is how that conversation's file is found
+    // (codex/status.ts). For this session only: AgentHouse shows no terminal's title, and the title the
+    // user chose in Codex's settings is what their own terminals go on showing.
+    if (versionAtLeast(install.version ?? null, TITLE_THREAD_ID_SINCE)) args.push('-c', "tui.terminal_title=['thread-id']");
     return { file: install.file, args, title, vendorSessionId: null, tempPaths: [] };
   }
 

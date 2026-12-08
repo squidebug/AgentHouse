@@ -31,7 +31,7 @@ export interface SessionExit {
   at: number;
 }
 
-/** `unobserved`: the process runs but reports no turns (no hooks: Codex until M8, hooks blocked by policy). */
+/** `unobserved`: the process runs but reports no turns (Claude's hooks blocked by policy, a Codex from before it told its terminal its state). */
 export type StatusValue = 'starting' | 'unobserved' | 'idle' | 'working' | 'awaiting_permission' | 'awaiting_input' | 'exited';
 
 /**
@@ -45,18 +45,18 @@ export function isAsking(value: string | null | undefined): boolean {
 
 /**
  * A compose result's reason when the session could not take the text yet: a
- * dialog is open, a Claude session has not started (its folder trust question
- * may be up), or someone is typing in its terminal (`typing`: only text sent
+ * dialog is open, a session that tells its state has not started (its folder
+ * trust question may be up), or someone is typing in its terminal (`typing`: only text sent
  * while nobody may be watching waits for that). The text can go again later.
  */
 export function isHeld(reason: string | null | undefined): boolean {
   return isAsking(reason) || reason === 'starting' || reason === 'unobserved' || reason === 'typing';
 }
 
-/** What the agent is doing, from confirmed signals only (hooks, the process exiting). */
+/** What the agent is doing, from confirmed signals only (Claude's hooks, what Codex tells its terminal, the process exiting). */
 export interface SessionStatus {
   value: StatusValue;
-  /** Short reason: the tool waiting for approval, `interrupted`, `cleared`, an error kind. */
+  /** Short reason: the tool waiting for approval, what a dialog asks (`question`, `trust`), `interrupted`, `cleared`, an error kind. */
   reason: string | null;
   /** The tool running right now, when known. */
   tool: string | null;
@@ -65,9 +65,9 @@ export interface SessionStatus {
   at: number;
 }
 
-/** Live numbers from the CLI's status line. */
+/** Live numbers: from Claude's status line, from the file Codex keeps of its conversation. */
 export interface SessionTelemetry {
-  /** `full` once the CLI's hooks report in; `minimal` before that or for CLIs without them. */
+  /** `full` once the CLI reports in (Claude's hooks, Codex's state); `minimal` before that, and for one that reports nothing. */
   level: 'full' | 'minimal';
   model: string | null;
   /** The effort the CLI actually applies. */
@@ -104,7 +104,7 @@ export interface UsageHistory {
   readings: AccountLimits[];
 }
 
-/** One conversation of a session in the CLI's own transcript file. Claude Code starts a new one on /clear. */
+/** One conversation of a session in the CLI's own transcript file. Claude Code starts a new one on /clear, Codex on /new. */
 export interface TranscriptSegment {
   /** The CLI's session id for this conversation. */
   vendorSessionId: string | null;

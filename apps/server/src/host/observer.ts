@@ -36,9 +36,20 @@ const BUSY = new Set<StatusValue>(['working', 'awaiting_permission', 'awaiting_i
 const conversationId = (value: unknown): string | null => (typeof value === 'string' && SHORT_ID.test(value) ? value : null);
 
 /**
+ * How a CLI takes a paste, when Enter must wait for more than the usual moment after one:
+ * `shown`, until its input shows the paste (a CLI whose screen is read), and then until nothing
+ * has come for `quietMs`.
+ */
+export interface PasteSettle {
+  shown: boolean;
+  quietMs: number;
+}
+
+/**
  * What a session's CLI reports about itself: its status and telemetry.
  * 'change' fires when either changes. This base reports nothing but that the
- * process runs (a CLI without hooks, such as Codex until M8, or the test double).
+ * process runs (a CLI nothing is known of, or the test double); Claude Code
+ * has its observer below, Codex in codex-observer.ts.
  */
 export class Observer extends EventEmitter {
   status: SessionStatus;
@@ -74,6 +85,27 @@ export class Observer extends EventEmitter {
 
   /** Something the user sent to the CLI from a terminal. */
   typed(_data: string): void {}
+
+  /** What the CLI printed, as it came: for a CLI that reports through its terminal. */
+  output(_data: string): void {}
+
+  /**
+   * Whether text may go to this CLI only once its screen was read: its state does not tell what
+   * stands where its input would be.
+   */
+  get readsScreen(): boolean {
+    return false;
+  }
+
+  /** The CLI's own input as these rows of its screen show it, a line each; null when they show none. */
+  inputOn(_rows: readonly string[]): string[] | null {
+    return [];
+  }
+
+  /** What Enter after a paste has to wait for with this CLI, beyond what every CLI is given; null for nothing more. */
+  get pasteSettle(): PasteSettle | null {
+    return null;
+  }
 
   /**
    * Whether text and Enter may go to the CLI now. Without hooks nothing tells

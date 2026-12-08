@@ -7,6 +7,7 @@ import { hostBuildId } from '../shared/build';
 import { HOST_PROTOCOL, HostRequestError, hostProof, validWebProof, type HostMessage, type HostRequest, type SpawnSpec } from '../shared/host-protocol';
 import { clearState, removeTree, runDir, writeState } from '../shared/state';
 import { receiveFromRelay } from './hooks';
+import { CodexObserver } from './codex-observer';
 import { ClaudeObserver, Observer } from './observer';
 import { Session, type ViewerBacklog } from './session';
 
@@ -114,7 +115,9 @@ export async function createSessionHost(options: HostOptions): Promise<SessionHo
         observe: (pid) =>
           spec.hookToken
             ? new ClaudeObserver({ token: spec.hookToken, vendorSessionId: spec.vendorSessionId, agentsCommand: spec.agentsCommand, env: spec.env, pid })
-            : new Observer(spec.vendorSessionId),
+            : spec.vendor === 'codex'
+              ? new CodexObserver({ env: spec.env, version: spec.cliVersion, thread: spec.vendorSessionId })
+              : new Observer(spec.vendorSessionId),
         cleanup: removeTemp,
         ...(options.viewerBacklog ? { backlog: options.viewerBacklog } : {}),
       });
