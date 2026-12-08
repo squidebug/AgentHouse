@@ -12,7 +12,7 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CLAUDE_EFFORTS,
   CLAUDE_MODEL_ALIASES,
@@ -63,11 +63,25 @@ export function LaunchDialog({ open, env, folders, mode, onClose, onLaunched }: 
   const [error, setError] = useState<{ text: string; command?: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // The CLI the window opens on is settled once for an opening, when the environment check has
+  // answered: Claude, or Codex where only that is installed. An answer that comes later (the check
+  // asked for again, a file chosen for a CLI) leaves it, and so does one that comes after the user picked.
+  const settled = useRef(false);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      settled.current = false;
+      return;
+    }
     setError(null);
-    setVendor(installed(env, 'claude') || !installed(env, 'codex') ? 'claude' : 'codex');
     setCwd((current) => current || readLastCwd() || env?.defaultCwd || '');
+    if (settled.current || !env) return;
+    settled.current = true;
+    const first = installed(env, 'claude') || !installed(env, 'codex') ? 'claude' : 'codex';
+    if (first === vendor) return;
+    // Another CLI than the one left standing: its model and its effort are not this one's.
+    setVendor(first);
+    setModel('');
+    setEffort('');
   }, [open, env]);
 
   const efforts = vendor === 'claude' ? CLAUDE_EFFORTS : CODEX_EFFORTS;
@@ -124,6 +138,8 @@ export function LaunchDialog({ open, env, folders, mode, onClose, onLaunched }: 
           value={vendor}
           onChange={(_event, value: Vendor | null) => {
             if (!value) return;
+            // Picked: an environment check that answers only now does not pick again.
+            settled.current = true;
             setVendor(value);
             setEffort('');
             setModel('');
