@@ -3,11 +3,11 @@
 import type { SessionInfo } from '@agenthouse/protocol';
 
 /**
- * An ended session its CLI can start again where the conversation stopped: Claude Code keeps a
- * conversation under an id (`--resume`). Codex has a way of its own, not looked into yet.
+ * An ended session its CLI can start again where the conversation stopped: both keep a
+ * conversation under an id (`claude --resume`, `codex resume`). One that never had a
+ * conversation with a file (a Codex before its first turn) has nothing to go on with.
  */
-export const canResume = (session: Pick<SessionInfo, 'state' | 'vendor' | 'transcripts'>): boolean =>
-  session.state === 'exited' && session.vendor !== 'codex' && Boolean(session.transcripts.at(-1)?.vendorSessionId);
+export const canResume = (session: Pick<SessionInfo, 'state' | 'transcripts'>): boolean => session.state === 'exited' && Boolean(session.transcripts.at(-1)?.vendorSessionId);
 
 /**
  * The new list, with every session that did not change as the object it was

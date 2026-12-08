@@ -23,14 +23,15 @@ test('only the session that changed is a new object', () => {
   assert.equal(next[2], before[2]);
 });
 
-test('an ended Claude session with a conversation can be started again; a running one, Codex or one without cannot', () => {
+test('an ended session with a conversation can be started again, whichever CLI it is; a running one or one without cannot', () => {
   const talk = [{ vendorSessionId: 'first', path: 'a.jsonl', since: 1 }, { vendorSessionId: 'after-clear', path: 'b.jsonl', since: 2 }];
-  assert.equal(canResume({ state: 'exited', vendor: 'claude', transcripts: talk }), true);
-  assert.equal(canResume({ state: 'running', vendor: 'claude', transcripts: talk }), false);
-  assert.equal(canResume({ state: 'exited', vendor: 'codex', transcripts: talk }), false);
-  assert.equal(canResume({ state: 'exited', vendor: 'claude', transcripts: [] }), false);
+  assert.equal(canResume({ state: 'exited', transcripts: talk }), true);
+  assert.equal(canResume(session('codex', { vendor: 'codex', state: 'exited', transcripts: talk })), true);
+  assert.equal(canResume({ state: 'running', transcripts: talk }), false);
+  // A Codex that ended before its first turn: its conversation never had a file.
+  assert.equal(canResume({ state: 'exited', transcripts: [] }), false);
   // The conversation it ended in is the one that counts.
-  assert.equal(canResume({ state: 'exited', vendor: 'claude', transcripts: [...talk, { vendorSessionId: null, path: 'c.jsonl', since: 3 }] }), false);
+  assert.equal(canResume({ state: 'exited', transcripts: [...talk, { vendorSessionId: null, path: 'c.jsonl', since: 3 }] }), false);
 });
 
 test('sessions added, removed or in another order make a new list of the same objects', () => {
@@ -49,5 +50,5 @@ test("a session takes messages while it runs and is AgentHouse's own; one only w
   assert.equal(takesInput({ state: 'exited' }), false);
   assert.equal(takesInput({ state: 'running', external: true }), false);
   // It runs, so there is nothing to start again either.
-  assert.equal(canResume({ state: 'running', vendor: 'claude', transcripts: [{ vendorSessionId: 'c1', path: 'a.jsonl', since: 1 }] }), false);
+  assert.equal(canResume({ state: 'running', transcripts: [{ vendorSessionId: 'c1', path: 'a.jsonl', since: 1 }] }), false);
 });

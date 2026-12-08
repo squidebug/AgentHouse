@@ -13,6 +13,7 @@ import { relayPath } from '../../relay/path';
 import { SESSION_ID } from '../../claude/sessions';
 import { STATUS_EVENTS } from '../../claude/status';
 import { gitBashPath, userStatusLine } from '../../claude/settings';
+import { isThreadId } from '../../codex/rollout';
 import { NO_DAEMON_SINCE, TITLE_THREAD_ID_SINCE } from '../../codex/versions';
 import { ownNode, type Runtime } from '../../shared/own-node';
 import { versionAtLeast } from '../../shared/version';
@@ -223,7 +224,7 @@ export async function buildLaunch(
     titles?: readonly string[];
     /** AgentHouse's state folder, which the session's file tools are kept out of. */
     guard?: string;
-    /** The CLI's own id of a conversation to go on with (Claude `--resume`), instead of starting a new one. */
+    /** The CLI's own id of a conversation to go on with (Claude `--resume`, `codex resume`), instead of starting a new one. */
     resume?: string;
   } = {},
 ): Promise<LaunchSpec> {
@@ -267,6 +268,9 @@ export async function buildLaunch(
   }
 
   if (opts.vendor === 'codex') {
+    if (resume !== undefined && !isThreadId(resume)) throw new LaunchError(words(`세션 id가 올바르지 않습니다: ${resume}`, `Not a valid session id: ${resume}`), 'INVALID_OPTION');
+    // `codex resume <id>` goes on with a conversation (a thread), in the file it has; the options are the TUI's own.
+    if (resume) args.push('resume', resume);
     // The session works in a process of its own, which ends with it. Left to itself a Codex may start
     // the background server it shares between its windows, and that one stays when the session is gone.
     if (versionAtLeast(install.version ?? null, NO_DAEMON_SINCE)) args.push('--no-daemon');
@@ -278,7 +282,7 @@ export async function buildLaunch(
     // (codex/status.ts). For this session only: AgentHouse shows no terminal's title, and the title the
     // user chose in Codex's settings is what their own terminals go on showing.
     if (versionAtLeast(install.version ?? null, TITLE_THREAD_ID_SINCE)) args.push('-c', "tui.terminal_title=['thread-id']");
-    return { file: install.file, args, title, vendorSessionId: null, tempPaths: [] };
+    return { file: install.file, args, title, vendorSessionId: resume ?? null, tempPaths: [] };
   }
 
   return { file: install.file, args, title, vendorSessionId: null, tempPaths: [] };

@@ -289,6 +289,51 @@ describe('a Codex session', () => {
     term.close();
   });
 
+  test('ended, it starts again where its conversation stopped', async () => {
+    const created = await create({ title: 'again', model: 'gpt-6.1-sol', effort: 'low' });
+    await idle(created.id);
+    const resume = (id: string) => request(app.port, 'POST', `/api/sessions/${id}/resume`, { headers, body: {} });
+    const end = (id: string) => request(app.port, 'POST', `/api/sessions/${id}/end`, { headers });
+
+    await compose(created.id, 'the first one');
+    const before = await until(created.id, (s) => s.status.value === 'idle' && s.transcripts.length === 1 && answers(s.transcripts[0]!.path).length === 1);
+    const transcript = before!.transcripts[0]!;
+    assert.equal((await end(created.id)).status, 200);
+    assert.equal((await sessionNow(created.id))?.state, 'exited');
+
+    const resumed = await resume(created.id);
+    assert.equal(resumed.status, 201);
+    const again = resumed.json as SessionInfo;
+    assert.deepEqual(
+      [again.id, again.title, again.model, again.effort, again.vendorSessionId, again.state],
+      [created.id, 'again', 'gpt-6.1-sol', 'low', transcript.vendorSessionId, 'running'],
+      'the same session with what it was launched with, on the conversation it had',
+    );
+    const term = await terminal(created.id);
+    assert.ok(await term.shows('REPORT file=found'), 'Codex took the conversation up');
+    assert.match(term.shown(), /REPORT arg0=resume/);
+    assert.ok(term.shown().includes(`REPORT arg1=${transcript.vendorSessionId}`));
+    const back = await until(created.id, (s) => s.status.value === 'idle' && s.transcripts.length === 1);
+    assert.equal(back?.transcripts[0]?.path, transcript.path, 'its file is the one it had');
+
+    const since = Date.now();
+    await compose(created.id, 'the second one');
+    await turnOver(created.id, since);
+    assert.deepEqual(answers(transcript.path), ['fake answer: the first one', 'fake answer: the second one'], 'and it goes on in it');
+    const socket = await conversation(created.id);
+    assert.ok(await waitFor(() => follow(socket.messages).turns.length === 2, 5000));
+    assert.deepEqual(kinds(follow(socket.messages).entries), ['prompt', 'text', 'prompt', 'text']);
+    socket.ws?.close();
+    term.close();
+
+    // One that never had a turn has no conversation to go on with.
+    const fresh = await create({ title: 'never asked' });
+    await idle(fresh.id);
+    await end(fresh.id);
+    const none = await resume(fresh.id);
+    assert.deepEqual([none.status, (none.json as { code?: string }).code], [409, 'NO_CONVERSATION']);
+  });
+
   test('after /new it is in another conversation, with a file of its own once that has a turn', async () => {
     const created = await create({ title: 'new' });
     await idle(created.id);

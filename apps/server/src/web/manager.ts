@@ -156,17 +156,16 @@ export class SessionManager extends EventEmitter {
   }
 
   /**
-   * Starts an ended session again where its conversation stopped (`claude --resume`), in its
-   * folder and with what it was launched with. It is the same session to AgentHouse: the id stays,
-   * and with it the row in the tree, the panes showing it and the work delegated to or from it.
+   * Starts an ended session again where its conversation stopped (`claude --resume`, `codex
+   * resume`), in its folder and with what it was launched with. It is the same session to
+   * AgentHouse: the id stays, and with it the row in the tree, the panes showing it and the work
+   * delegated to or from it.
    */
   async resume(id: string, theme?: LaunchOptions['theme']): Promise<SessionInfo> {
     const ended = this.get(id);
     if (!ended) throw new LaunchError(words('세션을 찾을 수 없습니다.', 'The session was not found.'), 'NOT_FOUND', 404);
     if (ended.state !== 'exited') throw new LaunchError(words('실행 중인 세션입니다.', 'The session is running.'), 'SESSION_RUNNING', 409);
-    // Codex has its own way (`codex resume`), not looked into yet.
-    if (ended.vendor === 'codex') throw new LaunchError(words(`${VENDOR_NAMES[ended.vendor]} 세션은 이어서 열 수 없습니다.`, `A ${VENDOR_NAMES[ended.vendor]} session cannot be resumed.`), 'RESUME_UNSUPPORTED');
-    // The conversation it ended in: after /clear, the one that came last.
+    // The conversation it ended in: after /clear (Codex: /new), the one that came last.
     const last = ended.transcripts.at(-1);
     if (!last?.vendorSessionId || !existsSync(last.path)) throw new LaunchError(words('이어서 열 대화가 없습니다.', 'There is no conversation to resume.'), 'NO_CONVERSATION', 409);
     // Asked twice in a row (a double click): the first is still on its way.

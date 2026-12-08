@@ -238,6 +238,17 @@ test('a codex is asked only for what its version has; one whose version is not k
   assert.deepEqual((await buildLaunch({ vendor: 'codex' }, codex, cwd)).args, ['--no-daemon', ...TITLE]);
 });
 
+test('a codex conversation to go on with is resumed by its id', async () => {
+  const id = '018f6b1e-7a3c-7d21-9b4e-3c5a7f9d1e20';
+  const spec = await buildLaunch({ vendor: 'codex', title: '이어서', model: 'gpt-6.1-sol', effort: 'low' }, { ...codex, version: '0.174.0' }, cwd, { resume: id });
+  assert.deepEqual(spec.args, ['resume', id, '--no-daemon', '-m', 'gpt-6.1-sol', '-c', 'model_reasoning_effort="low"', ...TITLE], 'the id first, then what it was launched with');
+  assert.deepEqual([spec.vendorSessionId, spec.title], [id, '이어서']);
+  // It becomes an argument of the CLI: only what Codex's ids look like (`--last` would take whichever conversation came last).
+  for (const bad of ['--last', 'latest', '', '--dangerously-bypass-approvals-and-sandbox', id.toUpperCase()]) {
+    await assert.rejects(buildLaunch({ vendor: 'codex' }, codex, cwd, { resume: bad }), LaunchError);
+  }
+});
+
 test('invalid values are refused before anything runs', async () => {
   await assert.rejects(buildLaunch({ vendor: 'claude', effort: 'ultra-max' }, install, cwd), LaunchError);
   await assert.rejects(buildLaunch({ vendor: 'claude', model: 'opus --dangerously-skip-permissions' }, install, cwd), LaunchError);
