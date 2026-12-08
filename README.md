@@ -15,7 +15,7 @@ A local web console that runs several Claude Code sessions side by side in real 
 - **Session tree**: each session shows whether it is working, waiting for an approval or idle, and under it what it started: sub-agents, background commands and scheduled prompts (`/loop`).
 - **Conversation view**: instead of the terminal, the prompts, replies, tool calls and sub-agents, with model, effort and tokens per turn.
 - **Flow view**: when a session and each of its sub-agents worked, as bars over time.
-- **Message box**: Korean-safe typing, and one message to several sessions at once (drag them onto it, `Ctrl+Enter`). A session waiting for an approval or an answer is skipped, so a message never answers a dialog.
+- **Message box**: Korean-safe typing, and one message to several sessions at once (drag them onto it; `Enter` sends, `Shift+Enter` makes a new line). A session waiting for an approval or an answer is skipped, so a message never answers a dialog.
 - **Grouping and delegation**: put a session under another one, or hand one session's reply to another as work and get the answer back.
 - **Sessions that outlive the server**: they keep running while the server restarts, and an ended session resumes where its conversation stopped.
 

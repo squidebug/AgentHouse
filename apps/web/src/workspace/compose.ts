@@ -43,6 +43,27 @@ export function composerOpen(s: ComposerSituation): boolean {
   return s.focused || s.draft !== '' || s.recipients > 0 || s.dropping || (!s.terminal && s.canSend);
 }
 
+/**
+ * What Enter does in the message: it sends. With Shift alone it is a new line, and with Ctrl (or ⌘)
+ * and Shift the text goes as work. While an IME (Korean, Japanese, …) is composing, Enter is the IME's.
+ */
+export function enterDoes(key: { shift: boolean; chord: boolean; composing: boolean }): 'send' | 'work' | 'line' | null {
+  if (key.composing) return null;
+  if (key.shift) return key.chord ? 'work' : 'line';
+  return 'send';
+}
+
+/**
+ * Why a draft has nobody to go to, for the line under the field. Nothing was dropped on the composer,
+ * so it is the session of the pane that takes the typing that cannot get it: one started outside
+ * AgentHouse is only watched, and one that has ended takes nothing until it is opened again.
+ * Without such a session there is no more to say than that nobody gets it.
+ */
+export function nobodyBecause(session: { state: 'running' | 'exited'; external?: boolean } | undefined): 'external' | 'ended' | 'none' {
+  if (session?.external) return 'external';
+  return session?.state === 'exited' ? 'ended' : 'none';
+}
+
 /** Tallies one composer send, recipient by recipient (results in the same order as ids). */
 export function summarizeSend(ids: string[], results: PromiseSettledResult<SendResult>[]): SendOutcome {
   const outcome: SendOutcome = { sent: 0, handed: 0, pasted: 0, held: 0, failed: 0, delivered: [] };

@@ -4,7 +4,7 @@ import { takesInput, type SessionInfo } from '@agenthouse/protocol';
 import { api } from '../api/client';
 import { t } from '../strings';
 import { motion, v } from '../theme/tokens';
-import { composerOpen, summarizeSend, type SendResult } from '../workspace/compose';
+import { composerOpen, enterDoes, nobodyBecause, summarizeSend, type SendResult } from '../workspace/compose';
 import { paneModes, shownMode } from '../workspace/state';
 import { sameList } from '../workspace/store';
 import { dispatch, dnd } from '../workspace/stores';
@@ -74,6 +74,9 @@ export const Composer = memo(function Composer() {
   // A recipient delegated under another session can take the text as work from that session.
   const canDelegate = recipients.some((s) => delegates[s.id]);
   const showDelegate = open && canDelegate;
+  // A draft nobody can get: the pane's session has ended or is only watched, and none was dropped here. Said, with which it is, since Enter does nothing then.
+  const nobody = draft.trim() !== '' && recipients.length === 0;
+  const why = nobodyBecause(targets.length ? undefined : activeSession);
 
   /** `asWork`: the delegates among the recipients get it as work from the session each works for; the rest, as a message. */
   const send = async (asWork = false) => {
@@ -187,13 +190,15 @@ export const Composer = memo(function Composer() {
             if (notice) setNotice('');
           }}
           onKeyDown={(event) => {
-            // Enter while an IME (Korean, Japanese, …) is composing belongs to the IME.
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-              event.preventDefault();
-              // With Shift, as work for the delegates among the recipients.
-              send(event.shiftKey && canDelegate).catch(() => {});
-            }
+            if (event.key !== 'Enter') return;
+            // A key an IME is still working on comes as 229, also where the event no longer says it is composing.
+            const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+            const does = enterDoes({ shift: event.shiftKey, chord: event.ctrlKey || event.metaKey, composing });
+            // A new line, and an IME's Enter, are the field's own to take.
+            if (does !== 'send' && does !== 'work') return;
+            event.preventDefault();
+            // As work: for the delegates among the recipients.
+            send(does === 'work' && canDelegate).catch(() => {});
           }}
           placeholder={t.message}
           inputProps={{ 'aria-label': t.message }}
@@ -252,7 +257,7 @@ export const Composer = memo(function Composer() {
           </Tooltip>
         </Box>
       </Box>
-      {notice && <Typography sx={{ mt: 0.5, px: 1, fontSize: 12, lineHeight: '16px', color: v.on2 }}>{notice}</Typography>}
+      {(notice || nobody) && <Typography sx={{ mt: 0.5, px: 1, fontSize: 12, lineHeight: '16px', color: v.on2 }}>{notice || t.noRecipient[why]}</Typography>}
     </Box>
   );
 });

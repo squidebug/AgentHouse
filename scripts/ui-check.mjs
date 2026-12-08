@@ -272,10 +272,13 @@ try {
       .waitFor({ timeout: 10_000 });
   const box = page.getByRole('textbox', { name: '메시지' });
   await ready('ui-check');
+  await box.fill('show me');
+  await box.press('Shift+Enter');
+  check((await box.inputValue()) === 'show me\n', 'Shift+Enter makes a new line in the message');
   await box.fill('show me a tool call');
-  await box.press('Control+Enter');
+  await box.press('Enter');
   await page.getByText('1개 세션에 보냄').waitFor({ timeout: 10_000 });
-  check(true, 'the composer sends to the focused pane');
+  check(true, 'the composer sends to the focused pane, on Enter');
 
   const toConversation = page.getByRole('button', { name: '대화', exact: true });
   await toConversation.waitFor({ timeout: 10_000 });
@@ -390,6 +393,13 @@ try {
   await page.getByRole('button', { name: /Explore/ }).click();
   await page.getByText('구조 요약').waitFor({ timeout: 5000 });
   check(true, 'a sub-agent opens to its report');
+  // Nobody can get a message there (the session has ended, and none was dropped on the composer): it says so.
+  await box.fill('anyone there?');
+  await page.getByText('끝난 세션', { exact: true }).waitFor({ timeout: 5000 });
+  await box.press('Enter');
+  check((await box.inputValue()) === 'anyone there?', 'a message nobody can get stays, and the composer says why');
+  await box.fill('');
+  await box.blur();
   await settle();
   await page.screenshot({ path: path.join(out, 'ended-light.png') });
   await page.getByRole('button', { name: '다크 모드' }).click();
@@ -1261,6 +1271,11 @@ try {
   );
   check(await watched.getByText(/Opus 5\.5 · high · 입력/).first().isVisible(), 'with the model and the effort its transcript names');
   check((await composer.getByText(digs.name).count()) === 0 && (await box.isVisible()), 'the composer has nobody to send to: such a session takes no messages');
+  await box.fill('can you hear me?');
+  await page.getByText('외부 세션: 읽기만', { exact: true }).waitFor({ timeout: 5000 });
+  check(true, 'and a draft for it is told why nobody gets it');
+  await box.fill('');
+  await box.blur();
   const endings = () => tree.getByRole('button', { name: /^(세션 종료|목록에서 제거|아래로 넣기|이어서 열기)$/ }).count();
   const keysBefore = await endings();
   await tree.getByRole('button', { name: `${asks.name} 세부 정보` }).click();

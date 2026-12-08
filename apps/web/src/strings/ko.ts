@@ -40,11 +40,12 @@ export const ko = {
   // The divider between two stacks, which shares their room anew.
   resizePanes: '칸 크기',
   addRecipient: '받는 세션 추가',
+  noRecipient: { none: '받는 세션 없음', external: '외부 세션: 읽기만', ended: '끝난 세션' },
   removeRecipient: (name: string) => `${name} 빼기`,
   composer: '입력',
   message: '메시지',
   send: '보내기',
-  sendShortcut: '보내기 · Ctrl+Enter',
+  sendShortcut: '보내기 · Enter',
   details: '세부 정보',
   close: '닫기',
   closePane: '칸 닫기',

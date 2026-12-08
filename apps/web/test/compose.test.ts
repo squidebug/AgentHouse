@@ -1,7 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ComposeResult, DelegationInfo } from '@agenthouse/protocol';
-import { composerOpen, summarizeSend } from '../src/workspace/compose';
+import { composerOpen, enterDoes, nobodyBecause, summarizeSend } from '../src/workspace/compose';
+
+test('a draft nobody can get is told why: its session is only watched, or has ended', () => {
+  assert.equal(nobodyBecause({ state: 'running', external: true }), 'external');
+  assert.equal(nobodyBecause({ state: 'exited' }), 'ended');
+  assert.equal(nobodyBecause(undefined), 'none', 'no pane, or sessions were dropped and have it already');
+  assert.equal(nobodyBecause({ state: 'running' }), 'none');
+});
+
+test('Enter sends the message; with Shift alone it is a new line, and an IME keeps its own Enter', () => {
+  const key = { shift: false, chord: false, composing: false };
+  assert.equal(enterDoes(key), 'send');
+  assert.equal(enterDoes({ ...key, shift: true }), 'line');
+  assert.equal(enterDoes({ ...key, chord: true }), 'send', 'Ctrl+Enter sends as it did');
+  assert.equal(enterDoes({ ...key, chord: true, shift: true }), 'work', 'as work for a delegate');
+  // The Enter that ends a syllable of Korean must not send the text without it.
+  for (const pressed of [key, { ...key, shift: true }, { ...key, chord: true }]) assert.equal(enterDoes({ ...pressed, composing: true }), null);
+});
 
 test('the composer folds while the user types into a terminal, and opens when it is needed', () => {
   const base = { focused: false, draft: '', recipients: 0, dropping: false, terminal: true, canSend: true };
