@@ -74,7 +74,7 @@ pnpm desktop        # 브라우저 대신 데스크톱 앱으로 엽니다 (Wind
 pnpm desktop:pack   # Node.js 없이 도는 폴더로 묶습니다: apps/desktop/out
 ```
 
-Windows 11에서 만들고 확인했습니다. macOS와 Linux에서도 돌도록 작성했지만 그 환경에서는 아직 확인하지 못했습니다. Codex CLI도 터미널로 띄울 수 있으나 상태 표시는 없고, 실제 Codex로는 아직 확인하지 못했습니다.
+Windows 11에서 만들고 확인했습니다. macOS와 Linux에서도 돌도록 작성했지만 그 환경에서는 아직 확인하지 못했습니다. Codex CLI 세션도 상태와 대화를 보여 주고, 메시지와 위임을 받고, 이어서 열 수 있습니다(Windows의 Codex CLI 0.174.0, API 키 로그인으로 확인했습니다). 플랜 사용량은 Claude Code만 보여 줍니다.
 
 스크린샷은 UI 점검에 쓰는 견본 데이터로 찍었습니다. 이름에 `ui-`나 `Fake`가 보이는 세션은 테스트용 가짜 에이전트입니다.
 

@@ -74,7 +74,7 @@ pnpm desktop        # opens the desktop app instead of the browser (Windows)
 pnpm desktop:pack   # packs it into a folder that runs without Node.js: apps/desktop/out
 ```
 
-Built and checked on Windows 11. It is written to run on macOS and Linux as well, but has not been checked there yet. Codex CLI can be started in a terminal too, without a status view, and has not been tried with a real Codex install.
+Built and checked on Windows 11. It is written to run on macOS and Linux as well, but has not been checked there yet. A Codex CLI session shows its status and conversation, takes messages and delegated work, and can be resumed as well (checked with Codex CLI 0.174.0 on Windows, signed in with an API key); plan usage is shown for Claude Code only.
 
 The screenshots show the made-up sessions of the UI check, with the page in Korean (English is a button in the top bar). The sessions named `ui-…` or `Fake` run a stand-in agent used for testing.
 
