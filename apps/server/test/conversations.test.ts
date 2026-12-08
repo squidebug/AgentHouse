@@ -6,8 +6,8 @@ import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import type { ConversationServerMessage, SessionInfo } from '@agenthouse/protocol';
-import type { LineRange } from '../src/claude/transcript';
-import { Conversations, SegmentReader } from '../src/web/conversations';
+import { LineReader, type LineRange } from '../src/shared/lines';
+import { Conversations } from '../src/web/conversations';
 import type { SessionManager } from '../src/web/manager';
 import { assistant, jsonl, noise, prompt, system, text, thinking, toolResult, toolUse, usage } from './fixtures/transcript';
 import { waitFor } from './helpers';
@@ -238,7 +238,7 @@ describe('conversations', () => {
     const long = JSON.stringify(prompt('x'.repeat(700 * 1024)));
     const after = [JSON.stringify(prompt('After')), JSON.stringify(assistant('msg_1', text('Still here')))];
     writeFileSync(file, `${before}\n${long}\n${after.join('\n')}\n`);
-    const reader = new SegmentReader(file, 300 * 1024);
+    const reader = new LineReader(file, 300 * 1024);
     const lines: Array<{ text: string; range: LineRange }> = [];
     const read = async () => {
       lines.length = 0;

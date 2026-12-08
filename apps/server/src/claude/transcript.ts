@@ -1,9 +1,14 @@
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import type { ConversationEntry, ConversationTurn, EntryDetail, LatestWords, ToolState } from '@agenthouse/protocol';
+import type { ConversationEntry, EntryDetail, LatestWords, ToolState } from '@agenthouse/protocol';
+import { clip, ConversationLog, cut, NOTICE_CHARS, num, oneLine, PROMPT_CHARS, shortPath, str, TEXT_CHARS } from '../shared/conversation-log';
+import type { LineRange } from '../shared/lines';
 import { AGENT_TOOLS } from './agents';
 import { obj, tag, type Json } from './json';
 import { isInterruptText } from './status';
+
+export type { EntrySource } from '../shared/conversation-log';
+export type { LineRange } from '../shared/lines';
 
 // Claude Code's transcript (<config>/projects/<cwd>/<session>.jsonl), as of
 // 2.1.3xx: one JSON record per line. What the conversation view reads:
@@ -53,39 +58,8 @@ export async function findTranscript(configDir: string, sessionId: string): Prom
   return null;
 }
 
-const PROMPT_CHARS = 20_000;
-const TEXT_CHARS = 100_000;
-const SUMMARY_CHARS = 300;
-const NOTICE_CHARS = 500;
-const DETAIL_CHARS = 200_000;
-const DETAIL_ITEMS = 500;
-const DETAIL_DEPTH = 6;
 // Each line of a diff is an element on the page: 20,000 of them held it up for two seconds.
 const PATCH_LINES = 2000;
-
-/** Byte range of one JSONL line in its transcript file. */
-export type LineRange = [start: number, end: number];
-
-/** Where an entry's full content is, to load it when the user opens the entry. */
-export interface EntrySource {
-  segment: number;
-  lines: LineRange[];
-}
-
-const str = (value: unknown): string | null => (typeof value === 'string' ? value : null);
-const num = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
-
-function cut(text: string, max: number): { text: string; truncated: boolean } {
-  return text.length > max ? { text: text.slice(0, max), truncated: true } : { text, truncated: false };
-}
-
-const firstLine = (text: string) => text.split(/\r?\n/, 1)[0] ?? '';
-const oneLine = (text: string, max = SUMMARY_CHARS) => {
-  const trimmed = text.trim();
-  const line = firstLine(trimmed);
-  if (line.length > max) return `${line.slice(0, max)}…`;
-  return line.length < trimmed.length ? `${line} …` : line;
-};
 
 // Terminal escapes in a command's printed output.
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
@@ -125,16 +99,6 @@ function taskReport(content: string): TaskReport | null {
     tokens: count('subagent_tokens'),
     durationMs: count('duration_ms'),
   };
-}
-
-/** A file path relative to the session's folder, when it is inside it. */
-function shortPath(file: string, cwd: string | null): string {
-  if (!cwd) return file;
-  const norm = (p: string) => p.replace(/\\/g, '/');
-  const base = norm(cwd).replace(/\/$/, '');
-  const target = norm(file);
-  const inside = process.platform === 'win32' ? target.toLowerCase().startsWith(`${base.toLowerCase()}/`) : target.startsWith(`${base}/`);
-  return inside ? target.slice(base.length + 1) : file;
 }
 
 /** The one line shown for a tool call: its command, file, pattern or address. */
@@ -189,103 +153,18 @@ function resultText(content: unknown): string {
     .join('\n');
 }
 
-/**
- * Builds the conversation from transcript records, in file order, one
- * transcript (segment) after another. It keeps what changed since the last
- * takeChanges(), so a growing transcript is sent as small updates.
- */
-export class ConversationBuilder {
-  private readonly turnList: ConversationTurn[] = [];
-  private readonly entries = new Map<string, ConversationEntry>();
-  /** Where each entry's full content is, for details. */
-  readonly sources = new Map<string, EntrySource>();
+/** The conversation of a Claude Code transcript: its records, put into a conversation log. */
+export class ConversationBuilder extends ConversationLog {
   private readonly counted = new Set<string>();
-  private readonly turnEntries: number[] = [];
-  private readonly changedTurns = new Set<number>();
-  private readonly changedEntries = new Set<string>();
-  private segment = 0;
   private lastCommand: string | null = null;
   private lastCompact: string | null = null;
   /** The Agent entry of each sub-agent, by its agent id, for its report. */
   private readonly agentEntries = new Map<string, string>();
-  private serial = 0;
 
-  /** Records from here on are from the next transcript (Claude Code started a new one: /clear, /resume). */
-  startSegment(segment: number, at: number | null): void {
-    this.segment = segment;
-    if (segment === 0) return;
-    this.newTurn(at);
-    this.put({ kind: 'notice', id: this.key(`cleared`), turn: this.turnIndex(), at, notice: 'cleared', text: '' });
+  detail(entry: ConversationEntry, records: unknown[]): EntryDetail {
+    return entryDetail(entry, records);
   }
 
-  get turns(): readonly ConversationTurn[] {
-    return this.turnList;
-  }
-
-  entry(id: string): ConversationEntry | undefined {
-    return this.entries.get(id);
-  }
-
-  /** Everything so far; what changed stays pending for takeChanges(). */
-  snapshot(): { turns: ConversationTurn[]; entries: ConversationEntry[] } {
-    return { turns: [...this.turnList], entries: [...this.entries.values()] };
-  }
-
-  takeChanges(): { turns: ConversationTurn[]; entries: ConversationEntry[] } | null {
-    if (!this.changedTurns.size && !this.changedEntries.size) return null;
-    const turns = [...this.changedTurns].sort((a, b) => a - b).map((i) => this.turnList[i]!);
-    const entries = [...this.changedEntries].map((id) => this.entries.get(id)!).filter(Boolean);
-    this.changedTurns.clear();
-    this.changedEntries.clear();
-    return { turns, entries };
-  }
-
-  private key(id: string): string {
-    return `s${this.segment}-${id}`;
-  }
-
-  private turnIndex(): number {
-    if (!this.turnList.length) this.newTurn(null);
-    return this.turnList.length - 1;
-  }
-
-  private newTurn(at: number | null): void {
-    const last = this.turnList.length - 1;
-    // A turn with nothing in it yet (e.g. right after /clear) takes the prompt.
-    if (last >= 0 && this.turnEntries[last] === 0 && this.turnList[last]!.segment === this.segment) return;
-    this.turnList.push({
-      index: this.turnList.length,
-      segment: this.segment,
-      startedAt: at,
-      endedAt: at,
-      model: null,
-      effort: null,
-      usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, calls: 0 },
-      durationMs: null,
-      interrupted: false,
-    });
-    this.turnEntries.push(0);
-    this.changedTurns.add(this.turnList.length - 1);
-  }
-
-  private touchTurn(update: (turn: ConversationTurn) => ConversationTurn): void {
-    const index = this.turnIndex();
-    this.turnList[index] = update(this.turnList[index]!);
-    this.changedTurns.add(index);
-  }
-
-  private put(entry: ConversationEntry, source?: EntrySource): void {
-    if (!this.entries.has(entry.id)) this.turnEntries[entry.turn] = (this.turnEntries[entry.turn] ?? 0) + 1;
-    this.entries.set(entry.id, entry);
-    this.changedEntries.add(entry.id);
-    if (source) this.sources.set(entry.id, source);
-  }
-
-  private source(...lines: LineRange[]): EntrySource {
-    return { segment: this.segment, lines };
-  }
-
-  /** One transcript record and where its line is. */
   add(record: unknown, line: LineRange): void {
     const r = obj(record);
     if (!r) return;
@@ -294,14 +173,7 @@ export class ConversationBuilder {
     else if (r.type === 'assistant') this.assistant(r, at, line);
     else if (r.type === 'system') this.system(r, at, line);
     else return;
-    if (at && this.turnList.length) {
-      this.touchTurn((turn) => ({ ...turn, startedAt: turn.startedAt ?? at, endedAt: Math.max(turn.endedAt ?? at, at) }));
-    }
-  }
-
-  private interrupted(at: number | null): void {
-    this.touchTurn((turn) => ({ ...turn, interrupted: true }));
-    this.put({ kind: 'notice', id: this.key(`interrupt-${(this.serial += 1)}`), turn: this.turnIndex(), at, notice: 'interrupted', text: '' });
+    this.within(at);
   }
 
   /**
@@ -471,7 +343,7 @@ export class ConversationBuilder {
   private system(r: Json, at: number | null, line: LineRange): void {
     switch (r.subtype) {
       case 'turn_duration':
-        if (this.turnList.length) this.touchTurn((turn) => ({ ...turn, durationMs: num(r.durationMs) || turn.durationMs }));
+        if (this.turns.length) this.touchTurn((turn) => ({ ...turn, durationMs: num(r.durationMs) || turn.durationMs }));
         return;
       case 'compact_boundary': {
         const id = this.key(str(r.uuid) ?? `compact-${(this.serial += 1)}`);
@@ -580,25 +452,6 @@ export function answerText(record: unknown): string | null {
     .join('\n')
     .trim();
   return text || null;
-}
-
-/** A value to show, cut where it is too long, too many or too deep; `state.truncated` says that something was left out. */
-function clip(value: unknown, state: { truncated: boolean }, depth = 0): unknown {
-  if (typeof value === 'string') {
-    if (value.length <= DETAIL_CHARS) return value;
-    state.truncated = true;
-    return value.slice(0, DETAIL_CHARS);
-  }
-  if (!value || typeof value !== 'object') return value;
-  if (depth > DETAIL_DEPTH) {
-    state.truncated = true;
-    return '…';
-  }
-  if (Array.isArray(value)) {
-    if (value.length > DETAIL_ITEMS) state.truncated = true;
-    return value.slice(0, DETAIL_ITEMS).map((item) => clip(item, state, depth + 1));
-  }
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, clip(item, state, depth + 1)]));
 }
 
 /** An entry's full content from the records its source lines hold (in the order of EntrySource.lines). */
