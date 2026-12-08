@@ -4,12 +4,10 @@ import { readFileSync } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { isAsking, isHeld, type DelegationInfo, type SessionInfo } from '@agenthouse/protocol';
-import { claudeConfigDir } from '../claude/settings';
-import { isClaudeTranscript } from '../claude/status';
-import { answerText } from '../claude/transcript';
 import { notSaved, writeJsonFile } from '../shared/state';
 import { MAX_LINE_BYTES, readTail, tailLines } from '../shared/tail';
 import type { SessionManager } from './manager';
+import { answerIn, isTranscript, transcriptKindAt, transcriptKindOf, type TranscriptKind } from './transcripts';
 import { Told, words, type Words } from './words';
 
 const FILE_VERSION = 1;
@@ -70,29 +68,27 @@ interface Task {
   pasted?: boolean;
 }
 
-/** The last answer written to a transcript from a byte offset on (where a line begins). */
-async function findAnswer(file: string, from: number): Promise<{ line: AnswerLine; text: string } | null> {
+/** The last answer written to a transcript of that CLI's from a byte offset on (where a line begins). */
+async function findAnswer(file: string, from: number, kind: TranscriptKind): Promise<{ line: AnswerLine; text: string } | null> {
   const tail = await readTail(file, TAIL_BYTES, from);
   if (!tail) return null;
   let found: { line: AnswerLine; text: string } | null = null;
   for (const line of tailLines(tail, from)) {
-    if (!line.text.includes('"assistant"') || !line.text.includes('"text"')) continue;
-    try {
-      const text = answerText(JSON.parse(line.text));
-      if (text) found = { line: { path: file, start: line.start, end: line.end }, text };
-    } catch {
-      // a line still being written
-    }
+    const text = answerIn(kind, line.text);
+    if (text) found = { line: { path: file, start: line.start, end: line.end }, text };
   }
   return found;
 }
 
 async function readAnswer(line: AnswerLine): Promise<string | null> {
+  // Whose transcript it is, by where it lies: a file that is neither's is not opened.
+  const kind = transcriptKindAt(line.path);
+  if (!kind) return null;
   const handle = await open(line.path, 'r');
   try {
     const buffer = Buffer.alloc(Math.max(0, line.end - line.start));
     await handle.read(buffer, 0, buffer.length, line.start);
-    return answerText(JSON.parse(buffer.toString('utf8')));
+    return answerIn(kind, buffer.toString('utf8'));
   } catch {
     return null;
   } finally {
@@ -112,24 +108,31 @@ function isTask(value: unknown): value is Task {
 
 /**
  * A task as the file has it. Its paths are opened later, so they are held to
- * what a hook's path is held to: one of Claude's own transcripts (never a UNC
- * path, which would send the user's credentials to that host), and a range
- * no longer than a transcript line.
+ * what a path the host reports is held to: one of a CLI's own transcripts
+ * (never a UNC path, which would send the user's credentials to that host),
+ * and a range no longer than a transcript line.
  */
 function checked(task: Task): Task {
-  const ours = (file: unknown): file is string => typeof file === 'string' && isClaudeTranscript(file, claudeConfigDir());
+  const ours = (file: unknown): file is string => typeof file === 'string' && transcriptKindAt(file) !== null;
   const range = task.answer;
   const answer = range && ours(range.path) && Number.isInteger(range.start) && Number.isInteger(range.end) && range.start >= 0 && range.end >= range.start && range.end - range.start <= MAX_LINE_BYTES ? range : null;
   return { ...task, transcript: ours(task.transcript) ? task.transcript : null, from: Number.isFinite(task.from) && task.from >= 0 ? task.from : 0, answer };
 }
 
 /**
- * A session ready for a message: idle, or a CLI that reports no turns (nothing
- * tells it is busy). Never a Claude session that has not started: its folder
- * trust question may be up, and the host refuses it anyway.
+ * A session ready for a message: idle, or a CLI that reports no turns (a Codex
+ * from before it told its terminal: nothing tells it is busy). Never a Claude
+ * session that has not started: its folder trust question may be up, and the
+ * host refuses it anyway.
  */
 const ready = (session: SessionInfo) =>
   session.state === 'running' && (session.status.value === 'idle' || (session.status.value === 'unobserved' && session.vendor !== 'claude'));
+
+/** The transcript of the conversation a session is in, when it has one: the latest of its own CLI's. */
+const latestTranscript = (session: SessionInfo) => {
+  const kind = transcriptKindOf(session.vendor);
+  return [...session.transcripts].reverse().find((t) => isTranscript(kind, t.path));
+};
 
 const refusal = (reason: string | undefined): Words =>
   reason === 'exited' ? ENDED : isAsking(reason) ? words('승인이나 답을 기다리는 세션입니다.', 'The session is waiting for an approval or an answer.') : isHeld(reason) ? words('아직 시작 중인 세션입니다.', 'The session is still starting.') : words('보내지 못했습니다.', 'It could not be sent.');
@@ -199,7 +202,7 @@ export class Delegations extends EventEmitter {
     // A delegate in the middle of a turn would take the work after it, and the end of the turn
     // already under way would look like the end of the work.
     if (child.status.value === 'working') throw new DelegationError(words('작업 중인 세션입니다.', 'The session is working.'), 'BUSY');
-    const transcript = [...child.transcripts].reverse().find((t) => isClaudeTranscript(t.path, claudeConfigDir()))?.path ?? null;
+    const transcript = latestTranscript(child)?.path ?? null;
     const from = transcript ? await stat(transcript).then((s) => s.size).catch(() => 0) : 0;
     const sentAt = Date.now();
     const result = await this.manager.compose(childId, { text });
@@ -334,7 +337,7 @@ export class Delegations extends EventEmitter {
       }
       return false;
     }
-    const found = task.transcript ? await findAnswer(task.transcript, task.from).catch(() => null) : null;
+    const found = await this.answerOf(task, child);
     const since = this.looking.get(task.id) ?? Date.now();
     if (!found && Date.now() - since < ANSWER_WAIT_MS) {
       this.looking.set(task.id, since);
@@ -349,6 +352,22 @@ export class Delegations extends EventEmitter {
       this.summaries.set(task.id, summaryOf(found.text));
     }
     return true;
+  }
+
+  /**
+   * The delegate's answer to the work: the last one in its transcript since the
+   * work was sent. A conversation whose file the delegate came to have only
+   * after that (Codex writes a conversation's file from its first turn on, so
+   * one that is new has none when the work goes out) is that work from its
+   * first line.
+   */
+  private async answerOf(task: Task, child: SessionInfo): Promise<{ line: AnswerLine; text: string } | null> {
+    const kind = transcriptKindOf(child.vendor);
+    const sent = task.transcript && isTranscript(kind, task.transcript) ? await findAnswer(task.transcript, task.from, kind).catch(() => null) : null;
+    if (sent) return sent;
+    const latest = latestTranscript(child);
+    if (!latest || latest.path === task.transcript || latest.since < task.sentAt) return null;
+    return findAnswer(latest.path, 0, kind).catch(() => null);
   }
 
   /** Presses the Enter that was held back on the delegate: the work already in its input goes out. */
@@ -373,9 +392,9 @@ export class Delegations extends EventEmitter {
     }
   }
 
-  /** A session's state does not change when its user stops typing, so nothing else would prompt another try. */
+  /** A session's state does not change when its user stops typing, nor when a long paste comes to show in its input, so nothing else would prompt another try. */
   private retryAfterTyping(reason: string | undefined): void {
-    if (reason === 'typing' && !this.closed) setTimeout(() => this.check(), TYPING_RETRY_MS).unref();
+    if ((reason === 'typing' || reason === 'pasting') && !this.closed) setTimeout(() => this.check(), TYPING_RETRY_MS).unref();
   }
 
   private async send(task: Task): Promise<void> {

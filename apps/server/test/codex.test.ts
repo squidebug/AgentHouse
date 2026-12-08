@@ -314,6 +314,53 @@ describe('a Codex session', () => {
     socket.ws?.close();
     term.close();
   });
+
+  test('work handed to it comes back from the file of its conversation', async () => {
+    const parent = (await create({ vendor: 'fake', title: 'lead' })).id;
+    const child = (await create({ title: 'helper' })).id;
+    await idle(parent);
+    await idle(child);
+    const events = await openSocket(app.port, '/ws/events', headers);
+    const latest = (id: string) =>
+      events.messages
+        .filter((m) => m.type === 'delegations')
+        .map((m) => (m.delegations as DelegationInfo[]).find((d) => d.id === id))
+        .filter(Boolean)
+        .at(-1);
+    const delegate = async (text: string) => (await request(app.port, 'POST', `/api/sessions/${parent}/delegations`, { headers, body: { childId: child, text } })).json as DelegationInfo;
+    await request(app.port, 'PUT', `/api/sessions/${child}/link`, { headers, body: { parentId: parent, kind: 'delegate' } });
+
+    // Its conversation has no file when the work goes out: the answer is in the one that comes with it.
+    assert.equal((await sessionNow(child))?.transcripts.length, 0);
+    const task = await delegate('summarize the readme');
+    assert.equal(task.status, 'running');
+    assert.ok(await waitFor(() => latest(task.id)?.status === 'done', 10_000), 'done once it is idle again');
+    assert.equal(latest(task.id)?.summary, 'fake answer: summarize the readme');
+
+    const lead = await openSocket(app.port, `/ws/conversation?id=${parent}`, headers);
+    const delivered = (await request(app.port, 'POST', `/api/delegations/${task.id}/deliver`, { headers, body: { header: '[위임 결과 · helper]' } })).json as DelegationInfo;
+    assert.equal(delivered.delivery, 'sent');
+    const prompts = () => follow(lead.messages).entries.filter((e): e is Extract<ConversationEntry, { kind: 'prompt' }> => e.kind === 'prompt');
+    assert.ok(await waitFor(() => prompts().some((p) => p.text.startsWith('[위임 결과 · helper]') && p.text.includes('fake answer: summarize the readme')), 8000), 'the parent got the answer as a message');
+
+    // The next work is answered in the same file: only what came after it was sent counts.
+    const next = await delegate('count the files');
+    assert.ok(await waitFor(() => latest(next.id)?.status === 'done', 10_000));
+    assert.equal(latest(next.id)?.summary, 'fake answer: count the files');
+
+    const failing = await delegate('fail at this');
+    assert.ok(await waitFor(() => latest(failing.id)?.status === 'failed', 10_000), 'a turn that failed');
+    assert.equal(latest(failing.id)?.summary, null);
+
+    const refusedWork = await delegate('approval for this');
+    await until(child, (s) => s.status.value === 'awaiting_permission');
+    const term = await terminal(child);
+    term.type('\x1b');
+    assert.ok(await waitFor(() => latest(refusedWork.id)?.status === 'interrupted', 10_000), 'a turn cut short');
+    term.close();
+    lead.ws?.close();
+    events.ws?.close();
+  });
 });
 
 describe('a Codex from before it told its terminal anything', () => {
