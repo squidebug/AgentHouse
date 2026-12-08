@@ -9,7 +9,7 @@ import { requests } from '../workspace/requests';
 import { canResume } from '../workspace/sessions';
 import { sameList } from '../workspace/store';
 import { dispatch, dnd } from '../workspace/stores';
-import { sameNode, sessionTree, topSessions, type SessionNode } from '../workspace/tree';
+import { foldEnded, sameNode, sessionTree, topSessions, type FolderGroup, type SessionNode } from '../workspace/tree';
 import { useCanDrop, useIsOver, useLive, useRowOpen, useSession, useWorkspace } from '../workspace/use';
 import { AgentSubtitle, agentDetails, agentTitle, Details, ExternalMark, scheduleDetails, SessionSubtitle, sessionDetails, taskDetails, type Detail } from './Details';
 import { ChevronIcon, ClockIcon, DelegateIcon, Grip, LinkIcon, PlusIcon } from './icons';
@@ -439,8 +439,9 @@ interface Props {
   onRemoveEnded: (sessions: SessionInfo[]) => void;
 }
 
-// The row that folds the ended sessions away, in `rowOpen`.
+// The row that puts the ended sessions away, in `rowOpen`, and what it lists under itself.
 const ENDED_KEY = '#ended';
+const ENDED_LIST = 'ah-ended-sessions';
 
 /** Every session by folder, with what runs under each. Its rows read what they draw; it is drawn again when the list of sessions changes. */
 export const SessionTree = memo(function SessionTree({ onNew, onEnd, onResume, onRemoveEnded }: Props) {
@@ -452,15 +453,23 @@ export const SessionTree = memo(function SessionTree({ onNew, onEnd, onResume, o
   const root = { type: 'root' as const };
   const toTop = useCanDrop(root);
   const overRoot = useIsOver(root);
-  // Ended sessions stay listed until removed and would bury the running ones: those at the top with
-  // nothing under them and no pane showing them fold into one row, like finished sub-agents.
-  const folds = (node: SessionNode) => node.session.state === 'exited' && !node.children.length && !shown.includes(node.session.id);
-  const ended = groups.flatMap((g) => g.nodes.filter(folds));
+  // The ended sessions that are put away in one row at the foot, which lists them under itself once it is opened.
   const endedOpen = useRowOpen(ENDED_KEY);
-  const listed = endedOpen ? groups : groups.map((g) => ({ ...g, nodes: g.nodes.filter((n) => !folds(n)) })).filter((g) => g.nodes.length);
+  const ended = foldEnded(groups, shown, endedOpen);
   // The folder of the session the user is at.
   const activeId = useWorkspace((state) => state.panes.find((pane) => pane.id === state.active)?.sessionId);
   const activeCwd = useLive((all) => (activeId ? all.byId.get(activeId)?.cwd : undefined));
+  const folder = (group: FolderGroup) => (
+    <Box key={group.cwd} role="group" aria-label={group.label}>
+      {/* The rows keep their own distance from the folder's name; a folder stands further from the one before. */}
+      <Tooltip title={group.cwd} placement="right">
+        <Typography sx={{ p: '14px 6px 2px', fontSize: 12, lineHeight: '16px', fontWeight: 500, color: v.on2 }}>{group.label}</Typography>
+      </Tooltip>
+      {group.nodes.map((node) => (
+        <SessionBranch key={node.session.id} node={node} depth={0} onEnd={onEnd} onResume={onResume} />
+      ))}
+    </Box>
+  );
 
   return (
     <Box
@@ -494,32 +503,32 @@ export const SessionTree = memo(function SessionTree({ onNew, onEnd, onResume, o
           </Tooltip>
         </Box>
 
-        {listed.map((group) => (
-          <Box key={group.cwd} role="group" aria-label={group.label}>
-            {/* The rows keep their own distance from the folder's name; a folder stands further from the one before. */}
-            <Tooltip title={group.cwd} placement="right">
-              <Typography sx={{ p: '14px 6px 2px', fontSize: 12, lineHeight: '16px', fontWeight: 500, color: v.on2 }}>{group.label}</Typography>
-            </Tooltip>
-            {group.nodes.map((node) => (
-              <SessionBranch key={node.session.id} node={node} depth={0} onEnd={onEnd} onResume={onResume} />
-            ))}
-          </Box>
-        ))}
+        {ended.folders.map(folder)}
 
-        {ended.length > 0 && (
+        {ended.count > 0 && (
           <Box sx={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 1, mt: '6px', pl: '2px' }}>
             <ButtonBase
               onClick={() => dispatch({ type: 'toggleRow', id: ENDED_KEY })}
               aria-expanded={endedOpen}
+              aria-controls={endedOpen ? ENDED_LIST : undefined}
               sx={{ ...foldSx, minHeight: 32, gap: '6px', px: '6px' }}
             >
               <ChevronIcon open={endedOpen} size={14} />
-              {t.endedSessions(ended.length)}
+              {t.endedSessions(ended.count)}
             </ButtonBase>
             <Box sx={{ flex: 1 }} />
-            <Button size="small" color="inherit" onClick={() => onRemoveEnded(ended.map((node) => node.session))} sx={{ ...smallButton, color: v.on2 }}>
-              {t.removeAll}
-            </Button>
+            {/* One a pane shows is in use: it is not taken off the list with the others. */}
+            {ended.unused.length > 0 && (
+              <Button size="small" color="inherit" onClick={() => onRemoveEnded(ended.unused)} sx={{ ...smallButton, color: v.on2 }}>
+                {t.removeAll}
+              </Button>
+            )}
+          </Box>
+        )}
+        {/* Under the row that was opened, not among the folders above it: what a row opens comes out below it. */}
+        {ended.under.length > 0 && (
+          <Box id={ENDED_LIST} role="group" aria-label={t.endedSessions(ended.count)} sx={{ flex: 'none' }}>
+            {ended.under.map(folder)}
           </Box>
         )}
 

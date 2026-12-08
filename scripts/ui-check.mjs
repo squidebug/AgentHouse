@@ -372,7 +372,11 @@ try {
   const endedRow = page.getByRole('button', { name: /^종료 \d+$/ });
   check((await endedRow.isVisible()) && !(await page.getByRole('button', { name: 'readme-cleanup 열기' }).isVisible()), 'ended sessions fold into one row of the tree');
   await endedRow.click();
-  await page.getByRole('button', { name: 'readme-cleanup 열기' }).click();
+  const cleanup = page.getByRole('button', { name: 'readme-cleanup 열기' });
+  await cleanup.waitFor({ timeout: 5000 });
+  const [opened, listedUnder] = [await endedRow.boundingBox(), await cleanup.boundingBox()];
+  check(Boolean(opened && listedUnder) && listedUnder.y >= opened.y + opened.height, 'opened, the row lists them under itself');
+  await cleanup.click();
   await page.getByText('README를 정리하고 테스트를 돌려 줘').waitFor({ timeout: 10_000 });
   check(await page.getByRole('table').isVisible(), 'an ended session shows its conversation, markdown included');
   check(await page.getByText('폴더 구조 조사').isVisible(), 'a sub-agent shows as a block');

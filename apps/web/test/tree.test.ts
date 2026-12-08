@@ -3,12 +3,13 @@ import { test } from 'node:test';
 import type { SessionInfo, SessionLink } from '@agenthouse/protocol';
 import { isOver, makeDnd, type Dnd } from '../src/workspace/dnd';
 import { accepts, dropEffect, initialWorkspace, reducer, type Action, type DropContext, type WorkspaceState } from '../src/workspace/state';
-import { delegatesOf, parentsOf, sameNode, sessionTree, topSessions } from '../src/workspace/tree';
+import { delegatesOf, foldEnded, parentsOf, sameNode, sessionTree, topSessions, type FolderGroup } from '../src/workspace/tree';
 
 const session = (id: string, cwd = '/work/shop'): SessionInfo => ({ id, cwd }) as SessionInfo;
 const group = (childId: string, parentId: string): SessionLink => ({ childId, parentId, kind: 'group' });
-const shape = (sessions: SessionInfo[], links: SessionLink[]) =>
-  sessionTree(sessions, links).map((g) => `${g.label}: ${g.nodes.map((n) => (n.children.length ? `${n.session.id}(${n.children.map((c) => c.session.id).join(',')})` : n.session.id)).join(' ')}`);
+const folders = (groups: FolderGroup[]) =>
+  groups.map((g) => `${g.label}: ${g.nodes.map((n) => (n.children.length ? `${n.session.id}(${n.children.map((c) => c.session.id).join(',')})` : n.session.id)).join(' ')}`);
+const shape = (sessions: SessionInfo[], links: SessionLink[]) => folders(sessionTree(sessions, links));
 
 test('placed sessions show under their parent, whatever their folder; the rest by folder', () => {
   const sessions = [session('a'), session('b', '/work/docs'), session('c'), session('d', '/work/docs')];
@@ -42,6 +43,27 @@ test('a row of the tree is the same while its session, its place and the session
 test('what a session can be placed under: the sessions at the top that AgentHouse runs, as the tree lists them', () => {
   const sessions = [session('a'), session('b', '/work/docs'), session('c'), { ...session('x'), external: true } as SessionInfo, session('d', '/work/docs')];
   assert.deepEqual(topSessions(sessions, [group('c', 'a')]).map((s) => s.id), ['a', 'b', 'd']);
+});
+
+test('ended sessions at the top with nothing under them are put away at the foot, and listed under that row once it is opened', () => {
+  const ended = (id: string, cwd?: string): SessionInfo => ({ ...session(id, cwd), state: 'exited' }) as SessionInfo;
+  const sessions = [session('a'), ended('old'), ended('kept'), session('under'), ended('older', '/work/docs')];
+  const tree = sessionTree(sessions, [group('under', 'kept')]);
+  const fold = (shown: string[], open: boolean) => {
+    const made = foldEnded(tree, shown, open);
+    return { folders: folders(made.folders), under: folders(made.under), count: made.count, unused: made.unused.map((s) => s.id) };
+  };
+  // Shut: out of the folders, and a folder with nothing else is not listed. One with a session under it stays.
+  assert.deepEqual(fold([], false), { folders: ['shop: a kept(under)'], under: [], count: 2, unused: ['old', 'older'] });
+  // Open: under the row, by folder, and nowhere above it.
+  assert.deepEqual(fold([], true), { folders: ['shop: a kept(under)'], under: ['shop: old', 'docs: older'], count: 2, unused: ['old', 'older'] });
+  // One a pane shows stays in its folder while the row is shut, and is not removed with the others.
+  assert.deepEqual(fold(['old'], false), { folders: ['shop: a old kept(under)'], under: [], count: 1, unused: ['older'] });
+  // Opened in a pane from the list, it stays in the list: nothing moves under the pointer.
+  assert.deepEqual(fold(['old'], true), { folders: ['shop: a kept(under)'], under: ['shop: old', 'docs: older'], count: 2, unused: ['older'] });
+  // Nothing ended: no row.
+  const running = foldEnded(sessionTree([session('a'), session('b')], []), [], true);
+  assert.deepEqual([folders(running.folders), running.under, running.count], [['shop: a b'], [], 0]);
 });
 
 const ctx: DropContext = { runningIds: ['a', 'b', 'c'], parents: { b: 'a' } };

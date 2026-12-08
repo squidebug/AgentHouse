@@ -69,3 +69,33 @@ export function sessionTree(sessions: SessionInfo[], links: SessionLink[]): Fold
   }
   return [...groups].map(([cwd, list]) => ({ cwd, label: folderName(cwd), nodes: list }));
 }
+
+/** The tree with its ended sessions put away in one row at its foot. */
+export interface EndedFold {
+  /** The folders, without what is put away. */
+  folders: FolderGroup[];
+  /** What that row lists under itself, by folder: nothing while it is shut. */
+  under: FolderGroup[];
+  /** How many sessions the row stands for: those it lists, or those it hides. None, and there is no row. */
+  count: number;
+  /** Those of them no pane shows: what "remove all" takes off the list. */
+  unused: SessionInfo[];
+}
+
+/**
+ * Ended sessions stay listed until removed and would bury the running ones: those at the top with
+ * nothing under them are put away in one row at the foot of the tree, like finished sub-agents.
+ * Shut, the row hides them, but for one a pane shows: that one stays in its folder. Open, it lists
+ * them all under itself, by folder, so a row opened in a pane from there stays where it was clicked.
+ */
+export function foldEnded(groups: FolderGroup[], shown: readonly string[], open: boolean): EndedFold {
+  const away = (node: SessionNode) => node.session.state === 'exited' && !node.children.length && (open || !shown.includes(node.session.id));
+  const part = (keep: (node: SessionNode) => boolean) => groups.map((group) => ({ ...group, nodes: group.nodes.filter(keep) })).filter((group) => group.nodes.length);
+  const put = groups.flatMap((group) => group.nodes.filter(away)).map((node) => node.session);
+  return {
+    folders: part((node) => !away(node)),
+    under: open ? part(away) : [],
+    count: put.length,
+    unused: put.filter((session) => !shown.includes(session.id)),
+  };
+}
