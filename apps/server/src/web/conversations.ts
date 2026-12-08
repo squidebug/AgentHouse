@@ -1,11 +1,10 @@
 import { open, stat } from 'node:fs/promises';
 import type { ConversationEntry, ConversationServerMessage, EntryDetail, LatestWords, SessionInfo, TranscriptSegment } from '@agenthouse/protocol';
-import { claudeConfigDir } from '../claude/settings';
-import { isClaudeTranscript } from '../claude/status';
-import { ConversationBuilder, entryDetail, latestWords } from '../claude/transcript';
+import { latestWords } from '../claude/transcript';
 import { CHUNK_BYTES, LineReader, yieldToOthers, type LineRange } from '../shared/lines';
 import { MAX_LINE_BYTES, readTail, tailLines } from '../shared/tail';
 import type { SessionManager } from './manager';
+import { conversationFor, isTranscript, transcriptKindOf, type TranscriptKind } from './transcripts';
 
 // A transcript grows while its session works; hook events also prompt a read.
 const POLL_MS = 1000;
@@ -25,11 +24,11 @@ const GLANCES_KEPT = 200;
  * prompt, up to a limit (a turn that wrote more than that since its prompt
  * shows what it said, without the prompt). Read like a conversation, in pieces.
  */
-async function tailEntries(file: string): Promise<ConversationEntry[]> {
+async function tailEntries(file: string, kind: TranscriptKind): Promise<ConversationEntry[]> {
   for (let want = TAIL_BYTES; ; want *= 4) {
     const tail = await readTail(file, want);
     if (!tail) return [];
-    const builder = new ConversationBuilder();
+    const builder = conversationFor(kind);
     let parsed = tail.start;
     for (const line of tailLines(tail)) {
       try {
@@ -68,7 +67,7 @@ async function readLines(file: string, ranges: LineRange[]): Promise<unknown[]> 
 
 /** One session's conversation: its transcripts read and followed while someone views it. */
 class Conversation {
-  private builder = new ConversationBuilder();
+  private builder: ReturnType<typeof conversationFor>;
   private readers: LineReader[];
   private readonly listeners = new Set<Listener>();
   private ready = false;
@@ -80,8 +79,11 @@ class Conversation {
 
   constructor(
     private segments: TranscriptSegment[],
+    /** Which CLI wrote them: a session's transcripts are all its own CLI's. */
+    private readonly kind: TranscriptKind,
     private readonly onIdle: () => void,
   ) {
+    this.builder = conversationFor(kind);
     this.readers = segments.map((s) => new LineReader(s.path));
     this.pump();
   }
@@ -123,7 +125,7 @@ class Conversation {
     const source = this.builder.sources.get(entryId);
     const file = source ? this.segments[source.segment]?.path : undefined;
     if (!source || !file) return { truncated: false };
-    return entryDetail(entry, await readLines(file, source.lines));
+    return this.builder.detail(entry, await readLines(file, source.lines));
   }
 
   dispose(): void {
@@ -135,7 +137,7 @@ class Conversation {
 
   private restart(segments: TranscriptSegment[]): void {
     this.segments = segments;
-    this.builder = new ConversationBuilder();
+    this.builder = conversationFor(this.kind);
     this.readers = segments.map((s) => new LineReader(s.path));
     this.ready = false;
     this.pump();
@@ -194,14 +196,15 @@ class Conversation {
 }
 
 /**
- * The transcripts AgentHouse may read: Claude's own, as hooks reported them or
- * sessions.json kept them. A sub-agent has one, next to the session's.
+ * The transcripts AgentHouse may read: the session's CLI's own, as the host
+ * reported them or sessions.json kept them. A sub-agent has one, next to the
+ * session's.
  */
 function transcriptsOf(session: SessionInfo, agentId: string | null): TranscriptSegment[] {
-  const configDir = claudeConfigDir();
-  if (agentId === null) return session.transcripts.filter((t) => isClaudeTranscript(t.path, configDir));
+  const kind = transcriptKindOf(session.vendor);
+  if (agentId === null) return session.transcripts.filter((t) => isTranscript(kind, t.path));
   const agent = session.agents.find((a) => a.id === agentId);
-  if (!agent?.transcriptPath || !isClaudeTranscript(agent.transcriptPath, configDir)) return [];
+  if (!agent?.transcriptPath || !isTranscript(kind, agent.transcriptPath)) return [];
   return [{ vendorSessionId: null, path: agent.transcriptPath, since: agent.startedAt }];
 }
 
@@ -248,7 +251,7 @@ export class Conversations {
     const key = keyOf(sessionId, agentId);
     let conversation = this.open.get(key)?.conversation;
     if (!conversation) {
-      const created = new Conversation(segments, () => {
+      const created = new Conversation(segments, transcriptKindOf(session!.vendor), () => {
         created.dispose();
         if (this.open.get(key)?.conversation === created) this.open.delete(key);
       });
@@ -277,7 +280,7 @@ export class Conversations {
     let glance = this.glances.get(file);
     this.glances.delete(file);
     if (glance?.state !== state) {
-      const read = { state, words: tailEntries(file).then(latestWords) };
+      const read = { state, words: tailEntries(file, transcriptKindOf(session!.vendor)).then(latestWords) };
       // A read that failed is not what the file says: the next one reads again.
       read.words.catch(() => {
         if (this.glances.get(file) === read) this.glances.delete(file);

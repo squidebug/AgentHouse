@@ -37,11 +37,12 @@ function ToolDetail({ name, detail }: { name: string; detail: EntryDetail }) {
   const command = field(detail.input, 'command');
   const written = field(detail.input, 'content');
   let input: React.ReactNode = null;
-  if ((name === 'Bash' || name === 'PowerShell') && command !== null) input = <Pre>{`$ ${command}`}</Pre>;
+  // A command, by the names the CLIs have for running one (Codex: `shell`).
+  if ((name === 'Bash' || name === 'PowerShell' || name === 'shell') && command !== null) input = <Pre>{`$ ${command}`}</Pre>;
   else if (detail.patch) input = <Diff patch={detail.patch} />;
   else if (name === 'Write' && written !== null) input = <Pre>{written}</Pre>;
   else if (name !== 'Read' && detail.input && Object.keys(detail.input as object).length) input = <Pre>{JSON.stringify(detail.input, null, 2)}</Pre>;
-  const showOutput = detail.text && !(detail.patch && name !== 'Bash');
+  const showOutput = detail.text && !(detail.patch && name !== 'Bash' && name !== 'shell');
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '6px', p: '2px 0 6px 18px' }}>
       {input}
