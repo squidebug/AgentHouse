@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import type { ComposeResult, ConversationEntry, ConversationServerMessage, ConversationTurn, DelegationInfo, EntryDetail, EnvReport, LatestWords, SessionInfo } from '@agenthouse/protocol';
+import { CLAUDE_MODEL_ALIASES, type CliModels, type ComposeResult, type ConversationEntry, type ConversationServerMessage, type ConversationTurn, type DelegationInfo, type EntryDetail, type EnvReport, type LatestWords, type SessionInfo } from '@agenthouse/protocol';
 import { isThreadId } from '../src/codex/rollout';
 import { eventually, installFakeCodex, login, openSocket, plain, request, screenText, sleep, startServer, waitFor, type Socket, type TestServer } from './helpers';
 
@@ -94,7 +94,31 @@ function answers(file: string): string[] {
     .map((record) => record.payload?.item?.content?.[0]?.text ?? '');
 }
 
+const models = (vendor: string, at: Server = own()) => request(at.port, 'GET', `/api/cli/${vendor}/models`, { headers: at.headers });
+
 describe('a Codex session', () => {
+  test('the models a new session can be given are the ones this Codex lists, and a level it lists is taken', async () => {
+    assert.deepEqual(
+      (await models('codex')).json,
+      { models: [{ id: 'gpt-fake', efforts: ['low', 'medium', 'high'] }, { id: 'gpt-fake-large', efforts: ['low', 'medium', 'high', 'ultra'] }] },
+      'in the order it lists them, without the one it hides',
+    );
+    assert.deepEqual(
+      ((await models('claude')).json as CliModels).models.map((one) => one.id),
+      [...CLAUDE_MODEL_ALIASES],
+    );
+    assert.equal((await models('gemini')).status, 404);
+
+    // A level no Codex was known to take until this one listed it.
+    const created = await create({ title: 'leveled', model: 'gpt-fake-large', effort: 'ultra' });
+    const term = await terminal(created.id);
+    assert.ok(await term.shows('fake-codex ready'));
+    assert.match(term.shown(), /REPORT arg\d=model_reasoning_effort="ultra"/);
+    term.close();
+    const refused = await request(app.port, 'POST', '/api/sessions', { headers, body: { vendor: 'codex', effort: 'utmost' } });
+    assert.deepEqual([refused.status, (refused.json as { code?: string }).code], [400, 'INVALID_OPTION'], 'one nothing lists is refused before anything runs');
+  });
+
   test('its state is what it tells its terminal, and its conversation the file it keeps of it', async () => {
     const created = await create({ title: 'codex', model: 'gpt-6.1-sol', effort: 'low' });
     assert.deepEqual([created.vendor, created.vendorSessionId, created.transcripts], ['codex', null, []], 'Codex names its conversation itself, once it runs');

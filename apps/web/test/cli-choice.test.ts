@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CliInstall, CliStatus, EnvReport } from '@agenthouse/protocol';
-import { chosenPath, CUSTOM, describeIssue, initialChoice, issueKey, missingLabel, SHELL, startupIssues, stopsStartup } from '../src/cli-choice';
+import { chosenPath, CUSTOM, describeIssue, initialChoice, issueKey, launchChoices, launchedKey, missingLabel, SHELL, startupIssues, stopsStartup } from '../src/cli-choice';
 
 const install = (shim: string, onPath: boolean): CliInstall => ({ file: shim, args: [], shim, version: '2.1.0', onPath });
 const status = (extra: Partial<CliStatus>): CliStatus => ({
@@ -56,6 +56,39 @@ test('a CLI none of which can start is told apart in its row: not installed, or 
   assert.equal(missingLabel(env(), 'claude'), '설치 필요');
   assert.equal(missingLabel(env('ENV_CLAUDE_NEEDS_NODE'), 'claude'), 'node 필요', 'the environment check knows why, and says so in a message');
   assert.equal(missingLabel(env('ENV_CLAUDE_NEEDS_NODE'), 'codex'), '설치 필요', 'only of the CLI it is said of');
+});
+
+test('a new session is offered what its CLI has: Claude its aliases, a Codex the models it lists, each with its own levels', () => {
+  const listed = [
+    { id: 'gpt-a', efforts: ['low', 'medium', 'high', 'max', 'ultra'] },
+    { id: 'gpt-b', efforts: ['low', 'medium', 'high', 'max'] },
+    { id: 'gpt-old', efforts: ['low', 'medium', 'high'] },
+  ];
+  assert.deepEqual(launchChoices('claude', [], ''), { models: ['fable', 'opus', 'sonnet', 'haiku'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'] });
+  assert.deepEqual(launchChoices('claude', listed, 'gpt-a').models, ['fable', 'opus', 'sonnet', 'haiku'], 'a Codex list says nothing of Claude');
+  // A Codex that lists nothing (an older one, or none told yet): the model is typed, the levels are the known ones.
+  assert.deepEqual(launchChoices('codex', [], 'gpt-a'), { models: [], efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'] });
+  // A model of its list has that model's levels.
+  assert.deepEqual(launchChoices('codex', listed, 'gpt-a'), { models: ['gpt-a', 'gpt-b', 'gpt-old'], efforts: ['low', 'medium', 'high', 'max', 'ultra'] });
+  assert.deepEqual(launchChoices('codex', listed, ' gpt-b ').efforts, ['low', 'medium', 'high', 'max']);
+  // None, or one it does not list: what runs is not known, so only what every one of them takes.
+  assert.deepEqual(launchChoices('codex', listed, '').efforts, ['low', 'medium', 'high']);
+  assert.deepEqual(launchChoices('codex', listed, 'gpt-typed').efforts, ['low', 'medium', 'high']);
+  // One that takes no level has none to pick, and says nothing of the others.
+  const plain = [...listed, { id: 'gpt-plain', efforts: [] }];
+  assert.deepEqual(launchChoices('codex', plain, 'gpt-plain').efforts, []);
+  assert.deepEqual(launchChoices('codex', plain, '').efforts, ['low', 'medium', 'high']);
+  assert.deepEqual(launchChoices('codex', [{ id: 'gpt-plain', efforts: [] }], '').efforts, []);
+});
+
+test('the Codex a launch would run is told by its file and version: another one is asked for its list again', () => {
+  const codex = (extra: Partial<CliStatus>) => ({ clis: { codex: status({ vendor: 'codex', ...extra }) } }) as unknown as EnvReport;
+  const first = launchedKey(codex({}), 'codex');
+  assert.equal(launchedKey(codex({}), 'codex'), first, 'the same check says the same');
+  assert.notEqual(launchedKey(codex({ selected: 1 }), 'codex'), first, 'another install');
+  assert.notEqual(launchedKey(codex({ installs: [{ ...install('C:\\a\\claude.cmd', true), version: '2.2.0' }] }), 'codex'), first, 'the same file, updated');
+  assert.equal(launchedKey(codex({ selected: null }), 'codex'), '', 'none to launch');
+  assert.equal(launchedKey(null, 'codex'), '', 'not checked yet');
 });
 
 test('an issue on the start screen is a short line, with 변경 when the chosen file is the problem', () => {

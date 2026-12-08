@@ -1,5 +1,30 @@
-import { VENDOR_NAMES, type CliStatus, type EnvMessage, type EnvReport, type Vendor } from '@agenthouse/protocol';
+import { CLAUDE_EFFORTS, CLAUDE_MODEL_ALIASES, CODEX_EFFORTS, VENDOR_NAMES, type CliModel, type CliStatus, type EnvMessage, type EnvReport, type Vendor } from '@agenthouse/protocol';
 import { t } from './strings';
+
+/**
+ * What the new-session window offers for a CLI: models to pick from (another can be typed), and the
+ * effort levels for the model that stands in its field. Claude's are the same whatever the model. A
+ * Codex lists its own (`listed`, what the server read of the one that would be launched): a model
+ * of that list has its levels, and any other, or none, the levels every listed model takes, so that
+ * what is picked can run. A Codex that lists nothing has the levels known of every Codex.
+ */
+export function launchChoices(vendor: Vendor, listed: readonly CliModel[], model: string): { models: string[]; efforts: readonly string[] } {
+  if (vendor === 'claude') return { models: [...CLAUDE_MODEL_ALIASES], efforts: CLAUDE_EFFORTS };
+  if (!listed.length) return { models: [], efforts: CODEX_EFFORTS };
+  const models = listed.map((one) => one.id);
+  const chosen = listed.find((one) => one.id === model.trim());
+  if (chosen) return { models, efforts: chosen.efforts };
+  // One that takes no level at all says nothing of the levels the others share.
+  const leveled = listed.filter((one) => one.efforts.length);
+  return { models, efforts: leveled.length ? leveled[0]!.efforts.filter((level) => leveled.every((one) => one.efforts.includes(level))) : [] };
+}
+
+/** The Codex a launch would run, as the environment check found it: what it lists is asked for again when this is another. */
+export function launchedKey(env: EnvReport | null, vendor: Vendor): string {
+  const status = env?.clis[vendor];
+  const install = status && status.selected !== null ? status.installs[status.selected] : undefined;
+  return install ? [install.file, ...install.args, install.version ?? ''].join('\n') : '';
+}
 
 /** Radio values of the executable dialog: follow PATH, a typed file, or `install:<index>`. */
 export const SHELL = 'shell';

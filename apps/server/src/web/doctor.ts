@@ -1,14 +1,14 @@
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { VENDOR_NAMES, type CliInstall, type CliStatus, type EnvMessage, type EnvReport, type Vendor } from '@agenthouse/protocol';
+import { CLAUDE_EFFORTS, CLAUDE_MODEL_ALIASES, VENDOR_NAMES, type CliInstall, type CliModel, type CliStatus, type EnvMessage, type EnvReport, type Vendor } from '@agenthouse/protocol';
 import { claudeHookBlocker } from '../claude/settings';
 import { STATE_REPORT_SINCE } from '../codex/versions';
 import { hostBuildId } from '../shared/build';
 import type { Runtime } from '../shared/own-node';
 import { versionAtLeast } from '../shared/version';
 import { readAppSettings, writeAppSettings } from './app-settings';
-import { claudeLoggedIn, codexLoggedIn, detectVersion, identify } from './cli/probe';
+import { claudeLoggedIn, codexLoggedIn, codexModels, detectVersion, identify } from './cli/probe';
 import { installKey, needsNode, resolveChosen, resolveCli, type ResolvedCommand, type Where } from './cli/resolve';
 import { olderHosts } from './host-client';
 import { Told, words, type Lang, type Words } from './words';
@@ -211,6 +211,8 @@ export async function hostMessages(host: HostFacts, lang: Lang = 'ko'): Promise<
 export class EnvService {
   private cached: { at: number; found: Found } | null = null;
   private inflight: Promise<Found> | null = null;
+  // What a Codex was found to list, by its file and version: asking takes seconds, and a program lists the same until it is another.
+  private readonly listed = new Map<string, Promise<CliModel[]>>();
 
   constructor(
     private readonly defaultCwd: string,
@@ -238,6 +240,29 @@ export class EnvService {
 
   async cli(vendor: Vendor, refresh = false, lang: Lang = 'ko'): Promise<CliStatus> {
     return spoken((await this.found(refresh)).facts.clis[vendor], lang);
+  }
+
+  /**
+   * The models a new session of this CLI can be given, each with the effort levels it takes. Claude's
+   * are its aliases, and every one takes every level. A Codex is asked for its own: the one that
+   * would be launched, once for a file and a version. One that has no such list gives none, and the
+   * model is typed as before.
+   */
+  async models(vendor: Vendor): Promise<CliModel[]> {
+    if (vendor === 'claude') return CLAUDE_MODEL_ALIASES.map((id) => ({ id, efforts: [...CLAUDE_EFFORTS] }));
+    const status = (await this.found(false)).facts.clis.codex;
+    const install = status.selected === null ? undefined : status.installs[status.selected];
+    if (!install) return [];
+    const key = JSON.stringify([install.file, install.args, install.version]);
+    const known = this.listed.get(key);
+    if (known) return known;
+    const asked = codexModels(install).then((models) => {
+      // It gave no answer: whoever asks next has it asked again.
+      if (models === null) this.listed.delete(key);
+      return models ?? [];
+    });
+    this.listed.set(key, asked);
+    return asked;
   }
 
   /** Whether the look that `cli` last told of found this CLI as a script that no node here can run: why none of it starts, though it is installed. */

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Stand-in for the Codex CLI, so what AgentHouse reads of one can be tested without a login or
 // the network. It does what the real one (0.174.0) was seen to do where AgentHouse looks:
-//  - `--version` and `login status` answer as Codex does.
+//  - `--version` and `login status` answer as Codex does, and `debug models --bundled` prints a
+//    list of models of its own.
 //  - In a terminal it tells its state as OSC 7501 (idle, working, blocked, done, error, and a
 //    dialog of its start apart from those), and with `-c tui.terminal_title=['thread-id']` it names
 //    its conversation in the title, cut as Codex cuts it. FAKE_CODEX_VERSION makes it an older
@@ -36,6 +37,27 @@ const atLeast = (minimum) => {
   for (let i = 0; i < minimum.length; i += 1) if ((have[i] ?? 0) !== minimum[i]) return (have[i] ?? 0) > minimum[i];
   return true;
 };
+
+// `debug models --bundled`: the list of models it came with, in the shape Codex prints it (the
+// models are made up, and listed out of their order). One made older than the Codex that was seen
+// to have the command refuses its arguments, as a program does with arguments it does not know.
+if (args.join(' ') === 'debug models --bundled') {
+  if (!atLeast([0, 174, 0])) {
+    console.error("error: unexpected argument '--bundled' found");
+    process.exit(2);
+  }
+  const levels = (...names) => names.map((effort) => ({ effort, description: `${effort} reasoning` }));
+  console.log(
+    JSON.stringify({
+      models: [
+        { slug: 'gpt-fake-large', display_name: 'GPT Fake Large', visibility: 'list', priority: 2, default_reasoning_level: 'low', supported_reasoning_levels: levels('low', 'medium', 'high', 'ultra') },
+        { slug: 'gpt-fake-review', display_name: 'Fake Review', visibility: 'hide', priority: 3, default_reasoning_level: 'low', supported_reasoning_levels: levels('low') },
+        { slug: 'gpt-fake', display_name: 'GPT Fake', visibility: 'list', priority: 1, default_reasoning_level: 'medium', supported_reasoning_levels: levels('low', 'medium', 'high') },
+      ],
+    }),
+  );
+  process.exit(0);
+}
 const out = (text) => process.stdout.write(text);
 const tellsState = atLeast([0, 163, 0]);
 const state = (text) => {

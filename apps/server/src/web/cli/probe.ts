@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import type { CliInstall } from '@agenthouse/protocol';
+import type { CliInstall, CliModel } from '@agenthouse/protocol';
+import { listedModels, MODELS_ARGS, MODELS_BYTES } from '../../codex/models';
 import { childEnv } from '../../shared/child-env';
 
 interface QuickResult {
@@ -12,9 +13,9 @@ interface QuickResult {
  * environment a session gets: started from inside an agent's session, AgentHouse would else
  * ask the CLI as that session's child.
  */
-export function runQuick(file: string, args: string[], timeoutMs = 10_000): Promise<QuickResult> {
+export function runQuick(file: string, args: string[], timeoutMs = 10_000, maxBuffer = 1024 * 1024): Promise<QuickResult> {
   return new Promise((resolve) => {
-    execFile(file, args, { env: childEnv(), timeout: timeoutMs, windowsHide: true, encoding: 'utf8', maxBuffer: 1024 * 1024 }, (error, stdout) => {
+    execFile(file, args, { env: childEnv(), timeout: timeoutMs, windowsHide: true, encoding: 'utf8', maxBuffer }, (error, stdout) => {
       const code = error ? (typeof error.code === 'number' ? error.code : null) : 0;
       resolve({ code, stdout: String(stdout ?? '') });
     });
@@ -44,4 +45,15 @@ export async function codexLoggedIn(install: Pick<CliInstall, 'file' | 'args'>):
   const { code } = await runQuick(install.file, [...install.args, 'login', 'status']);
   if (code === null) return null;
   return code === 0;
+}
+
+/**
+ * The models a Codex lists for choosing (`codex/models.ts`), asked of the program itself: it prints
+ * the list it came with and ends. None: it has no such command, or lists nothing that can be read.
+ * Null: it did not come to its end by itself, which says nothing of what it lists.
+ */
+export async function codexModels(install: Pick<CliInstall, 'file' | 'args'>): Promise<CliModel[] | null> {
+  const { code, stdout } = await runQuick(install.file, [...install.args, ...MODELS_ARGS], 15_000, MODELS_BYTES);
+  if (code === null) return null;
+  return code === 0 ? listedModels(stdout) : [];
 }

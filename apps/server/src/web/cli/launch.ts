@@ -46,6 +46,9 @@ const MODEL_NAME = /^[A-Za-z0-9][\w.:\-[\]]{0,79}$/;
 // What a CLI calls it is its name in either language.
 const EFFORT = words('effort', 'effort');
 
+// A level as a Codex names one. It goes between quotes into an argument, so it is letters whoever listed it.
+const EFFORT_LEVEL = /^[a-z]{1,20}$/;
+
 function pick<T extends string>(value: string | undefined, allowed: readonly T[], label: Words): T | undefined {
   if (!value) return undefined;
   if (!(allowed as readonly string[]).includes(value)) throw new LaunchError(words(`${label.ko} 값이 올바르지 않습니다: ${value}`, `Not a valid ${label.en}: ${value}`), 'INVALID_OPTION');
@@ -215,6 +218,7 @@ export async function buildLaunch(
     guard,
     resume,
     relay = {},
+    efforts = [],
   }: {
     observe?: ObserveTarget;
     /** What the relay's command line is written for: this machine, unless a test says otherwise. */
@@ -226,6 +230,8 @@ export async function buildLaunch(
     guard?: string;
     /** The CLI's own id of a conversation to go on with (Claude `--resume`, `codex resume`), instead of starting a new one. */
     resume?: string;
+    /** Effort levels the Codex that is launched lists for its models, besides those every Codex is known to take. */
+    efforts?: readonly string[];
   } = {},
 ): Promise<LaunchSpec> {
   const title = sessionTitle(opts.title, cwd, titles);
@@ -276,7 +282,7 @@ export async function buildLaunch(
     if (versionAtLeast(install.version ?? null, NO_DAEMON_SINCE)) args.push('--no-daemon');
     const chosenModel = model(opts.model);
     if (chosenModel) args.push('-m', chosenModel);
-    const effort = pick(opts.effort, CODEX_EFFORTS, EFFORT);
+    const effort = pick(opts.effort, [...CODEX_EFFORTS, ...efforts.filter((level) => EFFORT_LEVEL.test(level))], EFFORT);
     if (effort) args.push('-c', `model_reasoning_effort="${effort}"`);
     // Its title is to name the conversation it is in, which is how that conversation's file is found
     // (codex/status.ts). For this session only: AgentHouse shows no terminal's title, and the title the

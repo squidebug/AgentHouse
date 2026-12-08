@@ -5,6 +5,7 @@ import {
   type ApiError,
   type Changes,
   type ChooseCliRequest,
+  type CliModels,
   type CliStatus,
   type ComposeRequest,
   type ComposeResult,
@@ -65,6 +66,8 @@ export const api = {
   env: (refresh = false) => call<EnvReport>('GET', refresh ? '/api/env?refresh=1' : '/api/env'),
   /** Runs this file for the CLI from now on (null: the one the user's shell runs); refused with the reason if it is not that program. */
   chooseCli: (vendor: Vendor, path: string | null) => call<CliStatus>('PUT', `/api/cli/${vendor}`, { path } satisfies ChooseCliRequest),
+  /** The models a new session of the CLI can be given, with the effort levels each takes; none when nothing is known of them. */
+  cliModels: (vendor: Vendor) => call<CliModels>('GET', `/api/cli/${vendor}/models`),
   launch: (opts: LaunchOptions) => call<SessionInfo>('POST', '/api/sessions', opts),
   /** Ends the CLI; the session stays listed, ended. */
   end: (id: string) => call<unknown>('POST', `/api/sessions/${encodeURIComponent(id)}/end`),

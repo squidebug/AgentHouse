@@ -341,6 +341,19 @@ export interface CliStatus {
   chosenError?: string;
 }
 
+/** A model a CLI offers for a new session, as that CLI names it. */
+export interface CliModel {
+  /** What the CLI is told to run with (`--model`, `-m`). */
+  id: string;
+  /** The effort levels it takes, lowest first. */
+  efforts: string[];
+}
+
+/** GET /api/cli/:vendor/models: what a new session of that CLI can be given. None: nothing is known, and the model is typed. */
+export interface CliModels {
+  models: CliModel[];
+}
+
 /** PUT /api/cli/:vendor: the executable to run for this CLI, or null for the one the user's shell runs. */
 export interface ChooseCliRequest {
   path: string | null;

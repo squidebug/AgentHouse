@@ -51,6 +51,7 @@ const SCENES = {
   'startup-loading': '시작 화면 · 점검 중',
   'cli-choice': '실행 파일 지정',
   'startup-issues': '시작 화면 · 문제',
+  'launch-codex': '새 세션 · Codex의 모델과 effort',
   conversation: '대화 보기',
   terminal: '터미널',
   ended: '끝난 세션',
@@ -126,6 +127,20 @@ function installFakeClaude(bin, version) {
   writeFileSync(path.join(bin, 'node_modules', 'fake-claude', 'cli.js'), source);
   writeFileSync(path.join(bin, 'claude.cmd'), '@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\fake-claude\\cli.js" %*\r\n');
   return path.join(bin, 'claude.cmd');
+}
+
+/** The stand-in Codex of the server's tests, installed the same way: it answers --version with the version given, and lists models of its own. */
+function installFakeCodex(bin, version) {
+  const source = `#!/usr/bin/env node\nprocess.env.FAKE_CODEX_VERSION = ${JSON.stringify(version)};\nimport(${JSON.stringify(new URL('../apps/server/test/fixtures/fake-codex.mjs', import.meta.url).href)});\n`;
+  mkdirSync(path.join(bin, 'node_modules', 'fake-codex'), { recursive: true });
+  if (process.platform !== 'win32') {
+    writeFileSync(path.join(bin, 'codex'), source);
+    chmodSync(path.join(bin, 'codex'), 0o755);
+    return path.join(bin, 'codex');
+  }
+  writeFileSync(path.join(bin, 'node_modules', 'fake-codex', 'cli.js'), source);
+  writeFileSync(path.join(bin, 'codex.cmd'), '@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\fake-codex\\cli.js" %*\r\n');
+  return path.join(bin, 'codex.cmd');
 }
 
 let failures = 0;
@@ -251,6 +266,66 @@ try {
   await chooseDialog.getByRole('button', { name: '저장' }).click();
   await enter();
   check(true, 'back to the shell\'s own, the start screen lets the workspace in');
+
+  // What a new session can be given: a Codex lists its own models, each with the effort levels it
+  // takes. A stand-in is chosen as the Codex to run: whatever the machine has installed, if anything,
+  // says nothing in a check.
+  const fakeCodex = installFakeCodex(path.join(scratch, 'fake-codex'), '0.180.0');
+  const chooseCodex = page.getByRole('dialog', { name: 'Codex CLI 실행 파일' });
+  await openEnvironment();
+  await page.getByRole('button', { name: 'Codex CLI 실행 파일 변경' }).click();
+  await chooseCodex.getByRole('radio', { name: '직접 지정' }).check();
+  await chooseCodex.getByRole('textbox', { name: '전체 경로' }).fill(fakeCodex);
+  // The environment check's next answer is held back: it comes with the window open and Codex picked in it.
+  await page.route('**/api/env*', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue().catch(() => {});
+  });
+  await chooseCodex.getByRole('button', { name: '저장' }).click();
+  await chooseCodex.waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
+  await page.getByRole('complementary', { name: '세션' }).getByRole('button', { name: '새 세션' }).click();
+  const launcher = page.getByRole('dialog', { name: '새 세션' });
+  const pickCodex = launcher.getByRole('button', { name: /^Codex CLI/ });
+  await pickCodex.click();
+  await launcher.getByText('0.180.0').waitFor({ timeout: 20_000 });
+  await page.unroute('**/api/env*');
+  check((await pickCodex.getAttribute('aria-pressed')) === 'true', 'an environment check that answers late leaves the CLI picked in the new session window');
+  const offered = async () => (await page.getByRole('option').allTextContents()).join(' ');
+  const modelField = launcher.getByRole('combobox', { name: '모델' });
+  const effortField = launcher.getByRole('combobox', { name: 'effort' });
+  await modelField.click();
+  await page.getByRole('option', { name: 'gpt-fake-large' }).waitFor({ timeout: 10_000 });
+  check((await offered()) === 'gpt-fake gpt-fake-large', 'a new Codex session is offered the models that Codex lists', await offered());
+  await page.getByRole('option', { name: 'gpt-fake-large' }).click();
+  await effortField.click();
+  await page.getByRole('option', { name: 'ultra' }).waitFor({ timeout: 5000 });
+  check((await offered()) === '기본값 low medium high ultra', 'and for a model of that list, the effort levels it takes', await offered());
+  await settle();
+  await page.screenshot({ path: path.join(out, 'launch-codex-dark.png') });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await settle();
+  await page.screenshot({ path: path.join(out, 'launch-codex-light.png') });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.getByRole('option', { name: 'ultra' }).click();
+  // Typed, the list of models opens over the effort: the model is picked from it.
+  await modelField.fill('gpt-fake');
+  await page.getByRole('option', { name: 'gpt-fake', exact: true }).click();
+  await effortField.click();
+  await page.getByRole('option', { name: 'high' }).waitFor({ timeout: 5000 });
+  const levels = await offered();
+  const standing = await page.getByRole('option', { selected: true }).allTextContents();
+  check(levels === '기본값 low medium high' && standing.join(' ') === '기본값', 'another model has its own levels, and one it does not take is not kept', `${levels} / ${standing.join(' ')}`);
+  await page.getByRole('option', { name: 'low' }).click();
+  await launcher.getByRole('button', { name: '취소' }).click();
+  await launcher.waitFor({ state: 'detached' });
+  // Back to the machine's own Codex, or to none.
+  await openEnvironment();
+  await page.getByRole('button', { name: 'Codex CLI 실행 파일 변경' }).click();
+  await chooseCodex.getByRole('radio', { name: /^셸 기본/ }).check();
+  await chooseCodex.getByRole('button', { name: '저장' }).click();
+  await chooseCodex.waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
 
   const created = await fetch(`${origin}/api/sessions`, {
     method: 'POST',

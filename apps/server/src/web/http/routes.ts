@@ -3,7 +3,7 @@
 // what it refuses. Who may ask at all (Host, login, Origin) is decided before a
 // request gets here, in server.ts.
 import type { IncomingMessage } from 'node:http';
-import type { ApiError, Changes, ComposeResult, SessionInfo, TextFile, UsageHistory } from '@agenthouse/protocol';
+import type { ApiError, Changes, CliModels, ComposeResult, SessionInfo, TextFile, UsageHistory } from '@agenthouse/protocol';
 import { memoryFiles } from '../../claude/memory';
 import { FileError, MAX_FILE_BYTES, readText, writeText } from '../../claude/notes';
 import { claudeConfigDir } from '../../claude/settings';
@@ -210,6 +210,11 @@ export function apiRoutes({ env, manager, conversations, delegations, changes, s
     route('PUT', '/api/cli/:vendor', async ({ params: { vendor }, body, lang }) => {
       if (vendor !== 'claude' && vendor !== 'codex') throw new HttpError(404, NOT_FOUND);
       return env.choose(vendor, (await body(ChooseCliBody, 8192)).path, lang);
+    }),
+    // What a new session of a CLI can be given: its models, each with the effort levels it takes.
+    route('GET', '/api/cli/:vendor/models', async ({ params: { vendor } }): Promise<CliModels> => {
+      if (vendor !== 'claude' && vendor !== 'codex') throw new HttpError(404, NOT_FOUND);
+      return { models: await env.models(vendor) };
     }),
     // Watching the sessions started outside AgentHouse, on or off: the same for every page.
     route('PUT', '/api/external', async ({ body }) => {

@@ -13,18 +13,9 @@ import {
   Typography,
 } from '@mui/material';
 import { useEffect, useRef, useState } from 'react';
-import {
-  CLAUDE_EFFORTS,
-  CLAUDE_MODEL_ALIASES,
-  CLAUDE_PERMISSION_MODES,
-  CODEX_EFFORTS,
-  type EnvReport,
-  type SessionInfo,
-  type ThemeMode,
-  type Vendor,
-} from '@agenthouse/protocol';
+import { CLAUDE_PERMISSION_MODES, type CliModel, type EnvReport, type SessionInfo, type ThemeMode, type Vendor } from '@agenthouse/protocol';
 import { api, RequestError } from '../api/client';
-import { missingLabel } from '../cli-choice';
+import { launchChoices, launchedKey, missingLabel } from '../cli-choice';
 import { t } from '../strings';
 import { v } from '../theme/tokens';
 import { CopyCommand } from './CopyCommand';
@@ -84,7 +75,28 @@ export function LaunchDialog({ open, env, folders, mode, onClose, onLaunched }: 
     setEffort('');
   }, [open, env]);
 
-  const efforts = vendor === 'claude' ? CLAUDE_EFFORTS : CODEX_EFFORTS;
+  // What the Codex that would be launched lists for choosing: asked for each time the window opens
+  // (the server asks that Codex once), and kept with the Codex it is of: another one's list is not shown.
+  const [listed, setListed] = useState<{ of: string; models: CliModel[] }>({ of: '', models: [] });
+  const codex = launchedKey(env, 'codex');
+  useEffect(() => {
+    if (!open || !codex) return;
+    let current = true;
+    api
+      .cliModels('codex')
+      .then((answer) => {
+        if (current) setListed({ of: codex, models: answer.models });
+      })
+      // Not told: the model is typed, as with a Codex that lists nothing.
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [open, codex]);
+
+  const { models, efforts } = launchChoices(vendor, vendor === 'codex' && listed.of === codex ? listed.models : [], model);
+  // A level picked for another model is not sent with one that does not take it: the CLI's own stands again.
+  const chosenEffort = efforts.includes(effort) ? effort : '';
   const missing = env !== null && !installed(env, vendor);
   const missingCommand = env?.messages.find((m) => m.id === `ENV_${vendor.toUpperCase()}_MISSING` || m.id === 'ENV_NO_CLI')?.command;
 
@@ -98,7 +110,7 @@ export function LaunchDialog({ open, env, folders, mode, onClose, onLaunched }: 
         theme: mode,
         ...(title.trim() ? { title: title.trim() } : {}),
         ...(model.trim() ? { model: model.trim() } : {}),
-        ...(effort ? { effort } : {}),
+        ...(chosenEffort ? { effort: chosenEffort } : {}),
         ...(vendor === 'claude' && permissionMode ? { permissionMode } : {}),
       });
       try {
@@ -171,13 +183,13 @@ export function LaunchDialog({ open, env, folders, mode, onClose, onLaunched }: 
         />
         <Autocomplete
           freeSolo
-          options={vendor === 'claude' ? [...CLAUDE_MODEL_ALIASES] : []}
+          options={models}
           inputValue={model}
           onInputChange={(_event, value) => setModel(value)}
           renderInput={(params) => <TextField {...params} label={t.model} placeholder={t.default} size="small" />}
         />
         <Box sx={{ display: 'flex', gap: 1.5 }}>
-          <TextField select label={t.effort} value={effort} onChange={(e) => setEffort(e.target.value)} size="small" sx={{ flex: 1 }}>
+          <TextField select label={t.effort} value={chosenEffort} onChange={(e) => setEffort(e.target.value)} size="small" sx={{ flex: 1 }}>
             <MenuItem value="">{t.default}</MenuItem>
             {efforts.map((level) => (
               <MenuItem key={level} value={level}>
