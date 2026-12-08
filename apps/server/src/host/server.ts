@@ -31,6 +31,10 @@ export interface SessionHost {
 
 // How long a starting host waits for the files of the one before it to be gone.
 const CLEAR_WAIT_MS = 2000;
+// How far apart two sessions are told to end, on Windows (`closeInTurn`).
+const END_APART_MS = 100;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * The long-lived half of AgentHouse. It owns every PTY and its screen mirror, so
@@ -138,7 +142,22 @@ export async function createSessionHost(options: HostOptions): Promise<SessionHo
     return session.info();
   };
 
-  const closeAll = () => Promise.all([...sessions.values()].map((s) => s.close()));
+  // On Windows node-pty 1.1.0 keeps its list of terminals without a lock (`src/win/conpty.cc`; its
+  // 1.2.0 betas lock it): programs of several terminals that end at the same moment can end this
+  // process with them, and with it every session. A CLI that is told to end may go at once, so no
+  // two sessions are told at the same moment: each has its turn, a while after the one before.
+  let lastTurn = 0;
+  const closeInTurn = async (session: Session) => {
+    if (process.platform === 'win32' && !session.exit) {
+      const now = Date.now();
+      const turn = Math.max(now, lastTurn + END_APART_MS);
+      lastTurn = turn;
+      if (turn > now) await sleep(turn - now);
+    }
+    return session.close();
+  };
+
+  const closeAll = () => Promise.all([...sessions.values()].map(closeInTurn));
 
   async function handle(request: HostRequest): Promise<unknown> {
     switch (request.op) {
@@ -146,7 +165,7 @@ export async function createSessionHost(options: HostOptions): Promise<SessionHo
         return start(request.spec);
       case 'close': {
         const session = find(request.sessionId);
-        const result = await session.close();
+        const result = await closeInTurn(session);
         sessions.delete(session.id);
         broadcast();
         checkIdle();
