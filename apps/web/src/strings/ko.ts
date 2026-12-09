@@ -270,8 +270,8 @@ export const ko = {
   groupAction: '묶기',
   toTop: '최상위로',
   // Under another session without dragging: the session to go under, then how.
-  nest: '아래로 넣기',
-  nestUnder: '넣을 세션',
+  nest: '하위 세션으로 전환',
+  nestUnder: '상위 세션',
   delegate: '위임',
   delegateAction: '위임',
   delegateShortcut: '위임 · Ctrl+Shift+Enter',

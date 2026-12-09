@@ -632,7 +632,7 @@ try {
   await page.getByRole('button', { name: '최상위로' }).click();
   await row('ui-agents').getByRole('img', { name: '묶음' }).waitFor({ state: 'detached', timeout: 5000 });
   check((await left('ui-agents')) === (await left('ui-check')), 'and back at the top from its details');
-  await page.getByRole('button', { name: '아래로 넣기' }).click();
+  await page.getByRole('button', { name: '하위 세션으로 전환' }).click();
   await page.getByRole('menuitem', { name: 'ui-check' }).click();
   await page.getByRole('menuitem', { name: '묶기' }).click();
   await row('ui-agents').getByRole('img', { name: '묶음' }).waitFor({ timeout: 5000 });
@@ -1351,7 +1351,7 @@ try {
   check(true, 'and a draft for it is told why nobody gets it');
   await box.fill('');
   await box.blur();
-  const endings = () => tree.getByRole('button', { name: /^(세션 종료|목록에서 제거|아래로 넣기|이어서 열기)$/ }).count();
+  const endings = () => tree.getByRole('button', { name: /^(세션 종료|목록에서 제거|하위 세션으로 전환|이어서 열기)$/ }).count();
   const keysBefore = await endings();
   await tree.getByRole('button', { name: `${asks.name} 세부 정보` }).click();
   await tree.getByText(String(asks.pid), { exact: true }).waitFor({ timeout: 5000 });

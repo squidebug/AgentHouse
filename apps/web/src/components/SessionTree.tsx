@@ -240,7 +240,7 @@ function WorkRows({ session, depth }: { session: SessionInfo; depth: number }) {
 }
 
 /**
- * "아래로 넣기" without dragging: the session at the top to go under, then how, as after a drop: grouped
+ * "하위 세션으로 전환" without dragging: the session at the top to go under, then how, as after a drop: grouped
  * with it, or delegated to. One menu after the other, each with the keyboard on its first line.
  * Nothing while there is no other session at the top to go under.
  */
