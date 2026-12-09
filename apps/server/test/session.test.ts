@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import type { SessionInfo } from '@agenthouse/protocol';
 import { createSessionHost, type SessionHost } from '../src/host/server';
-import { allowSpawnHelper } from '../src/host/session';
+import { allowSpawnHelper, pasteText } from '../src/host/session';
 import { childEnv } from '../src/shared/child-env';
 import { isAlive } from '../src/shared/kill-tree';
 import { HostClient } from '../src/web/host-client';
@@ -196,6 +196,19 @@ describe('a session in the host', () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+});
+
+test('text for a paste loses its control characters, those past the first 128 too; a tab and line breaks stay', () => {
+  const at = (code: number) => String.fromCharCode(code);
+  // C1, the controls of one character: U+009B is CSI by itself, as ESC [ is; U+009D begins an OSC and
+  // U+009F an APC, which a terminal that takes them reads to their end.
+  assert.equal(pasteText(`one${at(0x80)}two${at(0x9b)}201~three${at(0x9d)}four${at(0x9f)}`), 'onetwo201~threefour');
+  // C0 and DEL.
+  assert.equal(pasteText(`a${at(0x00)}b${at(0x1b)}[201~c${at(0x03)}d${at(0x7f)}e`), 'ab[201~cde');
+  // What a text is made of stays: a tab, and line breaks as the Enter a terminal would send.
+  assert.equal(pasteText(`tab${at(0x09)}one${at(0x0d)}${at(0x0a)}two${at(0x0a)}three${at(0x0d)}four`), `tab${at(0x09)}one${at(0x0d)}two${at(0x0d)}three${at(0x0d)}four`);
+  // What comes after C1 is text: a no-break space, a letter with an accent, Korean.
+  assert.equal(pasteText(`${at(0xa0)}${at(0xe9)} 한글`), `${at(0xa0)}${at(0xe9)} 한글`);
 });
 
 // Windows has no such right to give: a file there runs or not by its name.
