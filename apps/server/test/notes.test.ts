@@ -81,14 +81,36 @@ describe('a note of the user is saved whole, and only over what the page loaded'
     assert.equal(await noteInside(inside, path.join(inside, 'secrets.json')), null, 'not a note');
     assert.equal(await noteInside(inside, path.join(inside, 'missing.md')), null);
     assert.equal(await noteInside(inside, big), null);
-    let linked = true;
+  });
+
+  test('a note under a folder that is a link out of its folder is not of that folder: it is where the link leads', async () => {
+    const inside = path.join(work, 'with-a-way-out');
+    const elsewhere = path.join(work, 'elsewhere');
+    put(path.join(inside, 'note.md'), 'x');
+    put(path.join(elsewhere, 'note.md'), 'x');
+    // A folder that leads out. On Windows a junction, which any user may make; elsewhere the kind named is not looked at.
+    symlinkSync(elsewhere, path.join(inside, 'out'), 'junction');
+    assert.equal(await noteInside(inside, path.join(inside, 'out', 'note.md')), null, 'by its name it is in the folder; it lies elsewhere');
+    const own = await noteInside(elsewhere, path.join(elsewhere, 'note.md'));
+    assert.ok(own);
+    assert.equal(await noteInside(elsewhere, path.join(inside, 'out', 'note.md')), own, 'of the folder it lies in, it is the same note as by its own name');
+    assert.ok(await noteInside(inside, path.join(inside, 'note.md')), 'and what lies in the folder itself is of it, link or no link beside it');
+  });
+
+  test('a note that is a link to a file is what that file is', async (t) => {
+    const inside = path.join(work, 'with-links');
+    put(path.join(inside, 'secrets.json'), '{}');
+    put(path.join(work, 'elsewhere.md'), 'x');
     try {
-      // A note that is a link to a file elsewhere (needs a right Windows gives few users).
       symlinkSync(path.join(inside, 'secrets.json'), path.join(inside, 'link.md'));
+      symlinkSync(path.join(work, 'elsewhere.md'), path.join(inside, 'out.md'));
     } catch {
-      linked = false;
+      // Windows gives few users the right to make a link to a file. Said, not passed over: nothing was looked at here.
+      t.skip('this account may not make a link to a file');
+      return;
     }
-    if (linked) assert.equal(await noteInside(inside, path.join(inside, 'link.md')), null, 'a link is what it leads to');
+    assert.equal(await noteInside(inside, path.join(inside, 'link.md')), null, 'named as a note, it is a file of another kind');
+    assert.equal(await noteInside(inside, path.join(inside, 'out.md')), null, 'a note, but not of this folder');
   });
 });
 
