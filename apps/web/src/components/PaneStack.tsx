@@ -23,6 +23,7 @@ import { FlowView } from './FlowView';
 import { agentMood, faceOfAgent, sessionFace, sessionMood } from '../workspace/characters';
 import { Character } from './Character';
 import { BackIcon, ChangesIcon, ChatIcon, ChevronIcon, CloseIcon, DelegateIcon, FlowIcon, Grip, TerminalIcon } from './icons';
+import { keySx } from './key';
 import { AgentStatusIcon, StatusIcon } from './StatusIcon';
 import { switchSide, switchTrack } from './switch';
 import { TerminalView } from './TerminalView';
@@ -63,8 +64,71 @@ function ModeSwitch({ mode, modes, onChange }: { mode: PaneMode; modes: PaneMode
   );
 }
 
-/** The sub-agents a pane's session or agent started, as chips: busy ones first, then the latest finished. */
-const chipSx = { height: 28, display: 'inline-flex', alignItems: 'center', gap: '6px', px: '10px', borderRadius: '8px', bgcolor: v.surface2, fontSize: 12, fontWeight: 500, transition: `background-color ${motion.fast}`, '&:hover': { bgcolor: v.surface3 } } as const;
+// What a pane has in it besides its view: the sessions delegated to its session, and the sub-agents its
+// session or agent started, a row of chips each. They lie in a tray right under the head, as keys that
+// stand out of it. The tray has the tone of the tab on top, and that tab reaches down to it: tab and tray
+// are one shape, so the chips read as what is in the pane that shows, not as a second row of tabs. A stack
+// of one pane has a name for a head and no tab: there the tray lies under the name.
+// With one row of chips the tray is as high as a tab, which the shape needs: a tray lower than its tab reads
+// as something else hung under it. Its room is taken from the view under it.
+const TAB_PX = 40;
+const CHIP_PX = 28;
+const CHIP_GAP = 6;
+const chipSx = { height: CHIP_PX, display: 'inline-flex', alignItems: 'center', gap: '6px', px: '10px', borderRadius: '8px', fontSize: 12, fontWeight: 500, ...keySx } as const;
+const chipRowSx = { position: 'relative', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: `${CHIP_GAP}px`, px: '18px' } as const;
+// How far the tray lies in from the sides of its stack, as the view under it does, how round it is, what
+// it keeps over and under its chips, and how far above the view it ends.
+const TRAY_IN = 12;
+const TRAY_ROUND = 10;
+const TRAY_PAD = (TAB_PX - CHIP_PX) / 2;
+const TRAY_GAP = 4;
+/** The tray the rows of chips lie in, one under the other as far apart as the chips of a row that wraps: as wide as the view under them. */
+const chipTraySx = {
+  flex: 'none',
+  position: 'relative',
+  display: 'flex',
+  flexDirection: 'column',
+  rowGap: `${CHIP_GAP}px`,
+  p: `${TRAY_PAD}px 0 ${TRAY_PAD + TRAY_GAP}px`,
+  '&::before': { content: '""', position: 'absolute', inset: `0 ${TRAY_IN}px ${TRAY_GAP}px`, borderRadius: `${TRAY_ROUND}px`, bgcolor: v.surface2 },
+} as const;
+/** The same under a first tab that is on top: tab and tray have one left side, so the tray has no corner there. */
+const chipTrayLedSx = { ...chipTraySx, '&::before': { ...chipTraySx['&::before'], borderTopLeftRadius: 0 } } as const;
+
+// The room a head with tabs keeps over and under them, and at its sides. The first tab begins a little
+// further in, where the tray does.
+const TABS_FOOT = 7;
+const HEAD_SIDE = 8;
+/**
+ * The list of tabs over a tray. The room under the tabs is the list's own there, so what the tab on top
+ * draws in it shows (a list that scrolls cuts off whatever leaves its box), and a margin gives the room
+ * back: the head is as high as it was.
+ */
+const tabsOverTraySx = { pb: `${TABS_FOOT}px`, mb: `-${TABS_FOOT}px` } as const;
+/**
+ * The tab on top, over a tray: square below, and under it a piece as wide as the tab that fills the room
+ * down to the tray, with a corner on each side that rounds the place where the two meet. The three parts
+ * lie next to each other and never one over another: in the dark mode the tone is a veil, and two layers
+ * of it would show. Under the pointer the tab keeps its tone, which is the tray's.
+ */
+const tabOverTraySx = {
+  borderRadius: '10px 10px 0 0',
+  '&:hover': { bgcolor: v.surface2 },
+  '&::after': {
+    content: '""',
+    position: 'absolute',
+    top: '100%',
+    left: `-${TABS_FOOT}px`,
+    right: `-${TABS_FOOT}px`,
+    height: `${TABS_FOOT}px`,
+    pointerEvents: 'none',
+    background: [
+      `radial-gradient(circle at 0 0, transparent ${TABS_FOOT - 0.5}px, ${v.surface2} ${TABS_FOOT}px) left top / ${TABS_FOOT}px ${TABS_FOOT}px no-repeat`,
+      `radial-gradient(circle at 100% 0, transparent ${TABS_FOOT - 0.5}px, ${v.surface2} ${TABS_FOOT}px) right top / ${TABS_FOOT}px ${TABS_FOOT}px no-repeat`,
+      `linear-gradient(${v.surface2}, ${v.surface2}) ${TABS_FOOT}px 0 / calc(100% - ${2 * TABS_FOOT}px) 100% no-repeat`,
+    ].join(', '),
+  },
+} as const;
 
 /** A session delegated under a pane's session: open it, or drop a piece of the conversation on it to hand it over. */
 function DelegateChip({ child }: { child: SessionInfo }) {
@@ -78,7 +142,7 @@ function DelegateChip({ child }: { child: SessionInfo }) {
       onDrop={dnd.drop(target)}
       onClick={() => dispatch({ type: 'openNew', sessionId: child.id })}
       aria-label={`${child.title} ${t.delegate}`}
-      sx={{ ...chipSx, boxShadow: over ? `0 0 0 2px ${v.primary}` : 'none', bgcolor: over ? v.dropBg : v.surface2 }}
+      sx={{ ...chipSx, ...(over ? { boxShadow: `0 0 0 2px ${v.primary}`, bgcolor: v.dropBg } : {}) }}
     >
       <StatusIcon status={child.status} size={12} />
       <Character face={sessionFace(child)} mood={sessionMood(child.status)} size={16} />
@@ -91,7 +155,7 @@ function DelegateChip({ child }: { child: SessionInfo }) {
 function DelegateChips({ delegates }: { delegates: SessionInfo[] }) {
   if (!delegates.length) return null;
   return (
-    <Box role="group" aria-label={t.delegate} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', p: '0 12px 8px 36px' }}>
+    <Box role="group" aria-label={t.delegate} sx={chipRowSx}>
       {delegates.map((child) => (
         <DelegateChip key={child.id} child={child} />
       ))}
@@ -99,6 +163,7 @@ function DelegateChips({ delegates }: { delegates: SessionInfo[] }) {
   );
 }
 
+/** The sub-agents a pane's session or agent started, as chips: busy ones first, then the latest finished. */
 function AgentChips({ session, parentId }: { session: SessionInfo; parentId: string | null }) {
   const children = childAgents(session.agents, parentId);
   if (!children.length) return null;
@@ -106,7 +171,7 @@ function AgentChips({ session, parentId }: { session: SessionInfo; parentId: str
   const finished = children.filter((a) => !busy.includes(a)).reverse();
   const chips = [...busy, ...finished].slice(0, MAX_CHIPS);
   return (
-    <Box role="group" aria-label={t.subagent} sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', p: '0 12px 8px 36px' }}>
+    <Box role="group" aria-label={t.subagent} sx={chipRowSx}>
       {chips.map((agent: AgentInfo) => (
         <Tooltip key={agent.id} title={agentTitle(agent)}>
           <ButtonBase
@@ -191,10 +256,29 @@ function TabSlot({ height }: { height: number }) {
 /**
  * The panes of a stack as tabs, where the name of a stack with one pane is. The one on top is a
  * chip in the row and has the cross that closes it; any of them is dragged by itself to another place.
+ * Over a tray (`overTray`: the pane on top has chips under the head) the tab on top is one shape with it.
+ * `lead` says that nothing stands before the tabs (they begin where the tray under the head does), and
+ * `tail` that nothing may stand after them.
  */
-function Tabs({ tabs, top, landing, dragging }: { tabs: Tab[]; top: string; landing: boolean; dragging: Drag | null }) {
+function Tabs({ tabs, top, landing, dragging, overTray, lead, tail }: { tabs: Tab[]; top: string; landing: boolean; dragging: Drag | null; overTray: boolean; lead: boolean; tail: boolean }) {
   return (
-    <Box role="tablist" aria-label={t.tabs} sx={{ flex: 1, minWidth: 0, display: 'flex', gap: '4px', overflowX: 'auto', scrollbarWidth: 'none' }}>
+    <Box
+      role="tablist"
+      aria-label={t.tabs}
+      sx={{
+        flex: 1,
+        minWidth: 0,
+        display: 'flex',
+        gap: '4px',
+        overflowX: 'auto',
+        scrollbarWidth: 'none',
+        ...(lead ? { ml: `${TRAY_IN - HEAD_SIDE}px` } : {}),
+        ...(overTray ? tabsOverTraySx : {}),
+        // Where a narrow stack has nothing after its tabs, they end short of the tray's corner: a tab
+        // that reached it would meet the tray where it is round.
+        ...(overTray && tail ? { [SLIM]: { mr: `${TRAY_IN - HEAD_SIDE + TABS_FOOT + TRAY_ROUND}px` } } : {}),
+      }}
+    >
       {tabs.map((tab) => {
         const on = tab.pane.id === top;
         const dragged = dragging?.kind === 'pane' && dragging.id === tab.pane.id;
@@ -215,7 +299,7 @@ function Tabs({ tabs, top, landing, dragging }: { tabs: Tab[]; top: string; land
               // give way down to their state alone.
               flex: on ? '0 1 240px' : '0 3 170px',
               minWidth: on ? 96 : 34,
-              height: 40,
+              height: TAB_PX,
               justifyContent: 'flex-start',
               gap: 1,
               p: '0 6px 0 10px',
@@ -226,6 +310,7 @@ function Tabs({ tabs, top, landing, dragging }: { tabs: Tab[]; top: string; land
               bgcolor: on ? v.surface2 : 'transparent',
               transition: `background-color ${motion.fast}`,
               '&:hover': { bgcolor: on ? v.surface3 : v.hover },
+              ...(on && overTray ? tabOverTraySx : {}),
             }}
           >
             <Name tab={tab} on={on} />
@@ -244,7 +329,7 @@ function Tabs({ tabs, top, landing, dragging }: { tabs: Tab[]; top: string; land
           </ButtonBase>
         );
       })}
-      {landing && <TabSlot height={40} />}
+      {landing && <TabSlot height={TAB_PX} />}
     </Box>
   );
 }
@@ -350,6 +435,11 @@ export const PaneStack = memo(function PaneStack({ stackId, tabs, theme, windows
     };
   }, [agentId, delegations, session.id]);
   const title = titleOf(shown);
+  // The tray under the head is there only while something lies in it.
+  const hasChips = delegates.length > 0 || childAgents(session.agents, agentId).length > 0;
+  // Over it, the tab on top is one shape with it; a first tab with nothing before it has the tray's left side.
+  const overTray = !single && hasChips;
+  const led = overTray && !canGoBack && tabs[0]!.pane.id === pane.id;
 
   /**
    * Where something dragged over the stack would land: among the tabs over its head, on a side
@@ -410,7 +500,7 @@ export const PaneStack = memo(function PaneStack({ stackId, tabs, theme, windows
           display: 'flex',
           alignItems: 'center',
           gap: single ? '10px' : '6px',
-          p: single ? '10px 8px 8px 10px' : '7px 8px 7px 8px',
+          p: single ? '10px 8px 8px 10px' : `${TABS_FOOT}px ${HEAD_SIDE}px`,
           cursor: single ? 'grab' : 'default',
           [SLIM]: { gap: '6px', '& .ah-grip': { display: 'none' } },
         }}
@@ -440,7 +530,7 @@ export const PaneStack = memo(function PaneStack({ stackId, tabs, theme, windows
             {mine?.type === 'tabs' && <TabSlot height={36} />}
           </>
         ) : (
-          <Tabs tabs={tabs} top={pane.id} landing={mine?.type === 'tabs'} dragging={dragging} />
+          <Tabs tabs={tabs} top={pane.id} landing={mine?.type === 'tabs'} dragging={dragging} overTray={overTray} lead={!canGoBack} tail={modes.length <= 1} />
         )}
         {!agentId && session.state === 'exited' && (
           <Box component="span" sx={{ flex: 'none', height: 26, px: 1.25, display: 'inline-flex', alignItems: 'center', borderRadius: '8px', bgcolor: v.surface2, fontSize: 12 }}>
@@ -464,13 +554,18 @@ export const PaneStack = memo(function PaneStack({ stackId, tabs, theme, windows
           </IconButton>
         )}
       </Box>
+      {/* Right under the head, before the details: the tab on top reaches down to it. */}
+      {hasChips && (
+        <Box sx={led ? chipTrayLedSx : chipTraySx}>
+          <DelegateChips delegates={delegates} />
+          <AgentChips session={session} parentId={agentId} />
+        </Box>
+      )}
       {open && (
         <Box sx={{ px: '8px' }}>
           <Details items={agent ? () => agentDetails(agent, session.agents, session) : sessionDetails(session)} running={agent?.endedAt === null} />
         </Box>
       )}
-      <DelegateChips delegates={delegates} />
-      <AgentChips session={session} parentId={agentId} />
       <Box
         role={single ? undefined : 'tabpanel'}
         onPointerDown={mode !== 'terminal' ? focus : undefined}

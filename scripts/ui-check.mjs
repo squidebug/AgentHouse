@@ -950,7 +950,28 @@ try {
   await stackOf('ui-agents').locator('.xterm-screen').waitFor({ timeout: 10_000 });
   check((await tabsOf('ui-agents').getByRole('tab').count()) === 2 && JSON.stringify(await boxOf('ui-agents')) === JSON.stringify(whole), 'a session dropped on the head of a stack is a tab of it, on top, in the same box');
   check((await page.locator('.xterm-screen').count()) === 1, 'only the pane on top is drawn: the terminal under the other tab is taken down');
+  // The session on top has sub-agents: their chips lie in a tray under the head, and the tab on top is one
+  // shape with it. What the tab draws under itself ends where the tray begins, both have one tone, and with
+  // one row of chips the tray is as high as the tab. Looked at once the tab has its tone: it changes over a moment.
   await settle();
+  const joined = await tabsOf('ui-agents')
+    .getByRole('tab', { name: 'ui-agents', exact: true })
+    .evaluate((tab) => {
+      const tray = tab.closest('section').querySelector('[role="group"][aria-label="서브에이전트"]').parentElement;
+      const [foot, ground] = [getComputedStyle(tab, '::after'), getComputedStyle(tray, '::before')];
+      const [tabBox, trayBox] = [tab.getBoundingClientRect(), tray.getBoundingClientRect()];
+      return {
+        tabEnds: tabBox.bottom + parseFloat(foot.height),
+        trayBegins: trayBox.top,
+        tones: [getComputedStyle(tab).backgroundColor, ground.backgroundColor],
+        heights: [tabBox.height, trayBox.height - parseFloat(ground.bottom)],
+      };
+    });
+  check(
+    Math.abs(joined.tabEnds - joined.trayBegins) < 0.5 && joined.tones[0] === joined.tones[1] && joined.heights[0] === joined.heights[1],
+    'the tab on top reaches down to the tray of its chips, in the same tone, and the tray is as high as the tab',
+    JSON.stringify(joined),
+  );
   await page.screenshot({ path: path.join(out, 'tabs-dark.png') });
   await page.getByRole('button', { name: '라이트 모드' }).click();
   await settle();
