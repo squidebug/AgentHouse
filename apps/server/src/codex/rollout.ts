@@ -2,6 +2,7 @@ import { readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { obj, type Json } from '../claude/json';
+import { isConversationFile } from '../shared/conversation-file';
 import { LineReader } from '../shared/lines';
 
 // Where the Codex CLI keeps a conversation (a thread), as of 0.174.0: one file,
@@ -17,15 +18,9 @@ export function codexHome(env: NodeJS.ProcessEnv = process.env): string {
 /**
  * Whether a path is one of Codex's conversation files: a .jsonl file under
  * `<home>/sessions/`. Such a path is opened later, and may come from a file
- * (sessions.json): a UNC path (\\host\share) would make Windows send the user's
- * credentials to that host, so such paths and device paths are refused.
+ * (sessions.json): what makes a path safe to open is `isConversationFile`.
  */
-export function isCodexRollout(file: string, home: string): boolean {
-  if (/^(\\\\|\/\/)/.test(file) || !path.isAbsolute(file) || !file.toLowerCase().endsWith('.jsonl')) return false;
-  const sessions = path.resolve(home, 'sessions') + path.sep;
-  const resolved = path.resolve(file);
-  return process.platform === 'win32' ? resolved.toLowerCase().startsWith(sessions.toLowerCase()) : resolved.startsWith(sessions);
-}
+export const isCodexRollout = (file: string, home: string): boolean => isConversationFile(file, path.join(home, 'sessions'));
 
 const THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

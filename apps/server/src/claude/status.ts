@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { isAsking, type AccountLimits, type RateWindow, type SessionStatus, type SessionTelemetry, type StatusValue } from '@agenthouse/protocol';
+import { isConversationFile } from '../shared/conversation-file';
 import { obj, text, type Json } from './json';
 import { listedActivity, type ListedState } from './sessions';
 
@@ -272,15 +273,9 @@ export function limitsFrom(line: StatusLineInput, at = Date.now()): Omit<Account
  * Whether a path from a hook payload is one of Claude's transcripts: a .jsonl
  * file under `<config>/projects/`. Anything holding a session's hook token can
  * send a payload (commands the agent runs can read the token), and the host
- * opens this path; a UNC path (\\host\share) would make Windows send the
- * user's credentials to that host, so such paths and device paths are refused.
+ * opens this path: what makes a path safe to open is `isConversationFile`.
  */
-export function isClaudeTranscript(file: string, configDir: string): boolean {
-  if (/^(\\\\|\/\/)/.test(file) || !path.isAbsolute(file) || !file.toLowerCase().endsWith('.jsonl')) return false;
-  const projects = path.resolve(configDir, 'projects') + path.sep;
-  const resolved = path.resolve(file);
-  return process.platform === 'win32' ? resolved.toLowerCase().startsWith(projects.toLowerCase()) : resolved.startsWith(projects);
-}
+export const isClaudeTranscript = (file: string, configDir: string): boolean => isConversationFile(file, path.join(configDir, 'projects'));
 
 /** Claude's interrupt marker: a user text of its own that starts with these words (facts §2.5). */
 export const isInterruptText = (text: string) => text.startsWith('[Request interrupted by user');
