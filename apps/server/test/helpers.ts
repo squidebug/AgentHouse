@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
@@ -189,12 +189,17 @@ export async function login(app: { port: number; loginUrl(): string }): Promise<
   return `Bearer ${token}`;
 }
 
+/** Where a stand-in Claude writes down what it was started with as a session. */
+const launchedFile = (bin: string) => path.join(bin, 'launched.json');
+
 /**
  * A stand-in Claude Code installed in `bin` the way npm does (a .cmd shim to a
  * script on Windows, an executable elsewhere). It answers `--version` and
  * `auth status --json` as the real one does; returns the file to run. Started
  * as a session (with the settings a launch gives it) it does nothing and stays
- * until it is ended: what it was launched with can be looked at meanwhile.
+ * until it is ended: what it was launched with can be looked at meanwhile. Its
+ * settings are in the state folder; what only the program itself sees, it
+ * writes down first (`launchedWith`).
  */
 export function installFakeClaude(bin: string, version = '9.9.9'): string {
   const source = [
@@ -202,10 +207,26 @@ export function installFakeClaude(bin: string, version = '9.9.9'): string {
     "const args = process.argv.slice(2).join(' ');",
     `if (args === '--version') console.log('${version} (Claude Code)');`,
     "else if (args === 'auth status --json') console.log(JSON.stringify({ loggedIn: true }));",
-    "else if (process.argv.includes('--settings')) process.stdin.resume();",
+    "else if (process.argv.includes('--settings')) {",
+    // The names of its variables only: their values are the developer's, but for PATH, which a test reads.
+    `  require('node:fs').writeFileSync(${JSON.stringify(launchedFile(bin))}, JSON.stringify({ args: process.argv.slice(2), env: Object.keys(process.env), path: process.env.PATH || process.env.Path || '' }));`,
+    '  process.stdin.resume();',
+    '}',
     '',
   ].join('\n');
   return installScript(bin, 'claude', source);
+}
+
+/**
+ * What the stand-in Claude of `bin` was started with as a session, the last time it was: its
+ * arguments, the names of the variables of its environment, and its PATH. Null until it has started.
+ */
+export function launchedWith(bin: string): { args: string[]; env: string[]; path: string } | null {
+  try {
+    return JSON.parse(readFileSync(launchedFile(bin), 'utf8')) as { args: string[]; env: string[]; path: string };
+  } catch {
+    return null;
+  }
 }
 
 /**
