@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ConversationEntry, ConversationServerMessage, ConversationTurn } from '@agenthouse/protocol';
 import { openSocket } from './client';
+import { followSocket } from './socket';
 
 export interface Conversation {
   turns: ConversationTurn[];
@@ -14,26 +15,16 @@ const EMPTY: Conversation = { turns: [], entries: [], ready: false };
 
 /**
  * Follows a session's conversation (or a sub-agent's) over /ws/conversation: a full copy first, then
- * changes, each told as the whole of it so far; reconnects with backoff. Returns how to stop.
+ * changes, each told as the whole of it so far; a socket that is lost is opened again, and begins
+ * with a full copy. Returns how to stop.
  */
 function follow(sessionId: string, agentId: string | null, turnsOnly: boolean, tell: (conversation: Conversation) => void): () => void {
-  let ws: WebSocket | null = null;
-  let retry: ReturnType<typeof setTimeout> | undefined;
-  let delay = 500;
-  let stopped = false;
   let turns: ConversationTurn[] = [];
   let order: string[] = [];
   let byId = new Map<string, ConversationEntry>();
-
-  const connect = () => {
-    ws = openSocket(`/ws/conversation?id=${encodeURIComponent(sessionId)}${agentId ? `&agent=${encodeURIComponent(agentId)}` : ''}${turnsOnly ? '&turns=only' : ''}`);
-    ws.onopen = () => {
-      delay = 500;
-    };
-    ws.onmessage = (event) => {
-      // What was on its way when the following stopped is told to nobody.
-      if (stopped) return;
-      const message = JSON.parse(String(event.data)) as ConversationServerMessage;
+  const address = `/ws/conversation?id=${encodeURIComponent(sessionId)}${agentId ? `&agent=${encodeURIComponent(agentId)}` : ''}${turnsOnly ? '&turns=only' : ''}`;
+  const following = followSocket<ConversationServerMessage>(() => openSocket(address), {
+    message(message) {
       if (message.type === 'reset') {
         turns = [];
         order = [];
@@ -45,19 +36,9 @@ function follow(sessionId: string, agentId: string | null, turnsOnly: boolean, t
         byId.set(entry.id, entry);
       }
       tell({ turns: turns.filter(Boolean), entries: order.map((id) => byId.get(id)!), ready: true });
-    };
-    ws.onclose = () => {
-      if (stopped) return;
-      retry = setTimeout(connect, delay);
-      delay = Math.min(delay * 2, 8000);
-    };
-  };
-  connect();
-  return () => {
-    stopped = true;
-    clearTimeout(retry);
-    ws?.close();
-  };
+    },
+  });
+  return () => following.stop();
 }
 
 /** A session's conversation (or a sub-agent's) from /ws/conversation: a full copy first, then changes; reconnects with backoff. */

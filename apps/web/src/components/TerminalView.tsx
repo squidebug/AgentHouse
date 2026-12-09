@@ -6,6 +6,7 @@ import { Terminal } from '@xterm/xterm';
 import { useEffect, useRef } from 'react';
 import { isAutoResponse, type TerminalClientMessage, type TerminalServerMessage, type ThemeMode } from '@agenthouse/protocol';
 import { openSocket } from '../api/client';
+import { followSocket } from '../api/socket';
 import { linkTarget } from '../links';
 import { t } from '../strings';
 import { FONT_MONO } from '../theme/theme';
@@ -87,14 +88,9 @@ export function TerminalView({ sessionId, mode, windowsBuild, onFocus, autoFocus
       }
       termRef.current = term;
 
-      let ws: WebSocket | null = null;
       let owner = false;
-      let retry: ReturnType<typeof setTimeout> | undefined;
-      let delay = 500;
-
-      const send = (message: TerminalClientMessage) => {
-        if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
-      };
+      // What is sent while the socket is down is dropped: the one that opens next says the theme and claims anew.
+      const send = (message: TerminalClientMessage) => void following.send(message);
       sendRef.current = send;
       const reportSize = () => {
         if (!owner) return;
@@ -103,15 +99,12 @@ export function TerminalView({ sessionId, mode, windowsBuild, onFocus, autoFocus
         if (dims && dims.cols > 0 && dims.rows > 0) send({ type: 'resize', cols: dims.cols, rows: dims.rows });
       };
 
-      const connect = () => {
-        ws = openSocket(`/ws/session?id=${encodeURIComponent(sessionId)}`);
-        ws.onopen = () => {
-          delay = 500;
+      const following = followSocket<TerminalServerMessage>(() => openSocket(`/ws/session?id=${encodeURIComponent(sessionId)}`), {
+        opened() {
           send({ type: 'theme', mode: modeRef.current });
           send({ type: 'claim' });
-        };
-        ws.onmessage = (event) => {
-          const message = JSON.parse(String(event.data)) as TerminalServerMessage;
+        },
+        message(message) {
           if (message.type === 'snapshot') {
             if (!owner) term.resize(message.cols, message.rows);
             // Reset through the write queue (RIS): output still queued from before cannot land on top of the snapshot.
@@ -124,15 +117,12 @@ export function TerminalView({ sessionId, mode, windowsBuild, onFocus, autoFocus
             owner = message.you;
             reportSize();
           }
-        };
-        ws.onclose = () => {
+        },
+        // The terminal is somebody's only over a socket: the next one is told anew whose it is.
+        lost() {
           owner = false;
-          if (disposed) return;
-          retry = setTimeout(connect, delay);
-          delay = Math.min(delay * 2, 8000);
-        };
-      };
-      connect();
+        },
+      });
 
       // xterm answers terminal queries through onData too; the server's mirror
       // already did, so a second reply must not reach the CLI.
@@ -171,13 +161,12 @@ export function TerminalView({ sessionId, mode, windowsBuild, onFocus, autoFocus
       if (autoFocusRef.current && idle) term.focus();
 
       teardown = () => {
-        clearTimeout(retry);
         clearTimeout(settling);
         observer.disconnect();
         term.textarea?.removeEventListener('focus', onFocusIn);
         dataSub.dispose();
         binarySub.dispose();
-        ws?.close();
+        following.stop();
         term.dispose();
         termRef.current = null;
         sendRef.current = () => {};
