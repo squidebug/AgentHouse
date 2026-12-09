@@ -6,11 +6,12 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import type { ConversationServerMessage, LatestWords, SessionInfo } from '@agenthouse/protocol';
 import { askSessions, listedActivity, listedSessions, listedStatus } from '../src/claude/sessions';
+import { turnEnded } from '../src/claude/status';
 import { latestRun, projectDir, transcriptFile } from '../src/claude/transcript';
 import { childEnv } from '../src/shared/child-env';
 import { appSettingsFile } from '../src/web/app-settings';
 import { ExternalSessions } from '../src/web/external';
-import { assistant, jsonl, prompt, text } from './fixtures/transcript';
+import { assistant, interrupt, jsonl, noise, prompt, system, text, toolResult, toolUse } from './fixtures/transcript';
 import { eventually, fakeAgentPath, login, openSocket, request, startServer, waitFor, type TestServer } from './helpers';
 
 // Transcripts are looked for under Claude's config folder: a temporary one, never ~/.claude.
@@ -61,6 +62,15 @@ describe("Claude Code's own list of sessions", () => {
     const idle = listedStatus({ status: 'idle', waitingFor: null }, null, 5);
     assert.equal(listedStatus({ status: 'idle', waitingFor: null }, idle, 9), idle);
     assert.equal(listedStatus({ status: 'busy', waitingFor: null }, idle, 9).at, 9);
+    // Claude calls a session busy while a command or a sub-agent it left in the background runs, though its
+    // turn is over and its terminal waits for the user: it rests then, and says why it is listed so.
+    const resting = listedStatus({ status: 'busy', waitingFor: null }, null, 5, true);
+    assert.deepEqual(resting, { value: 'idle', reason: 'background', tool: null, error: false, at: 5 });
+    assert.equal(listedStatus({ status: 'busy', waitingFor: null }, resting, 9, true), resting, 'still the same');
+    assert.equal(listedStatus({ status: 'busy', waitingFor: null }, resting, 9, false).value, 'working', 'its next turn');
+    // What the list itself says of a session that does nothing or waits stands, whatever its transcript ends with.
+    assert.deepEqual(listedStatus({ status: 'idle', waitingFor: null }, null, 5, true), { value: 'idle', reason: null, tool: null, error: false, at: 5 });
+    assert.equal(listedStatus({ status: 'waiting', waitingFor: 'permission prompt' }, null, 5, true).value, 'awaiting_permission');
     // The words themselves, as the host reads them too when no hook tells it what its own session does.
     assert.deepEqual(
       [{ status: 'idle' }, { status: 'busy' }, { status: 'waiting', waitingFor: 'permission prompt' }, { status: 'waiting' }, { status: 'gone' }, { status: null }].map(listedActivity),
@@ -88,6 +98,35 @@ describe("Claude Code's own list of sessions", () => {
       'not a record',
     ];
     assert.deepEqual(latestRun(records), { model: 'claude-opus-5-5', effort: 'max', version: '2.1.326' });
+  });
+
+  test("the end of a transcript says whether its latest turn is over: only a record's word ends one", () => {
+    const calls = (id: string) => ({ ...assistant(`m-${id}`, toolUse(id, 'Bash', { command: 'sleep 45' })), message: { id: `m-${id}`, model: 'claude-haiku-5-5', content: [toolUse(id, 'Bash', { command: 'sleep 45' })], stop_reason: 'tool_use' } });
+    const streaming = { ...assistant('m-s', text('so far')), message: { id: 'm-s', model: 'claude-haiku-5-5', content: [text('so far')], stop_reason: null } };
+    const local = (content: string, extra: Record<string, unknown> = {}) => prompt(content, extra);
+    assert.equal(turnEnded([]), false, 'nothing tells');
+    assert.equal(turnEnded([prompt('hello')]), false, 'asked, not answered yet');
+    assert.equal(turnEnded([prompt('hello'), assistant('m1', text('Hi.'))]), true, 'an answer that calls no tool');
+    assert.equal(turnEnded([prompt('run it'), calls('t1')]), false, 'a tool is called');
+    assert.equal(turnEnded([prompt('run it'), calls('t1'), toolResult('t1', 'ok')]), false, 'its result is not the answer');
+    assert.equal(turnEnded([prompt('run it'), calls('t1'), toolResult('t1', 'ok'), streaming]), false, 'an answer still being written');
+    assert.equal(turnEnded([prompt('run it'), calls('t1'), toolResult('t1', 'ok'), assistant('m2', text('Started.'))]), true);
+    assert.equal(turnEnded([prompt('run it'), calls('t1'), interrupt(true)]), true, 'cut short');
+    // What the CLI writes after a turn is part of none: its notes, the time the turn took, a summary for whoever was away.
+    const after = [system('stop_hook_summary'), system('turn_duration', { durationMs: 4200 }), ...noise().slice(0, 4), system('away_summary', { content: 'What was done.' })];
+    assert.equal(turnEnded([prompt('hello'), assistant('m3', text('Hi.')), ...after]), true);
+    assert.equal(turnEnded([system('turn_duration', { durationMs: 4200 }), ...after]), true, 'the answer itself is further back than was read');
+    // A sub-agent's records are not the conversation's (an older CLI wrote them into the same file).
+    assert.equal(turnEnded([prompt('hello'), assistant('m4', text('Hi.')), { ...calls('t2'), isSidechain: true }, { ...toolResult('t2', 'x'), isSidechain: true }]), true);
+    // A command or a sub-agent that ends reports in a turn of its own, and so does a prompt set for later.
+    assert.equal(turnEnded([prompt('hello'), assistant('m5', text('Hi.')), prompt('<task-notification><task-id>b1</task-id></task-notification>', { origin: { kind: 'task-notification' } })]), false);
+    // A slash command the CLI answered itself (/model) starts no turn; one that has printed nothing yet may.
+    const caveat = local('<local-command-caveat>Caveat: …</local-command-caveat>', { isMeta: true });
+    const model = local('<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args></command-args>');
+    assert.equal(turnEnded([prompt('hello'), assistant('m6', text('Hi.')), caveat, model, local('<local-command-stdout>Set model to haiku</local-command-stdout>')]), true);
+    assert.equal(turnEnded([prompt('hello'), assistant('m6', text('Hi.')), caveat, model]), false);
+    assert.equal(turnEnded([prompt('hello'), assistant('m6', text('Hi.')), local('<command-name>/review</command-name>'), local('Review the change.', { isMeta: true })]), false, 'a command that is a prompt');
+    assert.equal(turnEnded(['not a record', 7, null]), false);
   });
 
   test('the test double stands in for the command, with what a check wrote for it', async () => {
@@ -144,8 +183,9 @@ describe('sessions started outside AgentHouse', () => {
     );
     assert.deepEqual([session.model, session.effort, session.cli.version], ['claude-haiku-5-5', 'high', '2.1.326']);
     assert.deepEqual(session.transcripts.map((t) => [t.vendorSessionId, t.path]), [[entry.sessionId, file]]);
-    // How long it has been at it is not known: its transcript's last line is the closest.
-    assert.deepEqual(session.status, { value: 'working', reason: null, tool: null, error: false, at: written.getTime() });
+    // Claude lists it as busy, and its transcript ends with an answer: its turn is over, and it is something
+    // it left running that goes on. Since when is not known: its transcript's last line is the closest.
+    assert.deepEqual(session.status, { value: 'idle', reason: 'background', tool: null, error: false, at: written.getTime() });
     assert.deepEqual([session.agents, session.tasks, session.schedules, session.invoked], [[], [], [], []]);
     assert.equal(state.changes, 1);
 
@@ -173,6 +213,41 @@ describe('sessions started outside AgentHouse', () => {
     assert.equal(external.get(session.id), undefined);
   });
 
+  test('one Claude lists as busy is at work while its turn goes on, and rests once its answer has come though something it started still runs', async () => {
+    const { external, state } = watcher();
+    after(() => external.close());
+    const entry = listed({ pid: 81, status: 'busy' });
+    const file = transcriptFile(config, entry.cwd, entry.sessionId);
+    mkdirSync(path.dirname(file), { recursive: true });
+    const more = (records: unknown[]) => writeFileSync(file, readFileSync(file, 'utf8') + jsonl(records));
+    const started = toolUse('tb1', 'Bash', { command: 'pnpm start', run_in_background: true });
+    // Asked, and a command started in the background: the turn goes on.
+    writeFileSync(file, jsonl([prompt('start the app'), { ...assistant('m-b1', started), message: { id: 'm-b1', model: 'claude-haiku-5-5', content: [started], stop_reason: 'tool_use' } }, toolResult('tb1', 'Command running in background with ID: b1')]));
+    state.answer = [entry];
+    external.watch(true);
+    await external.ready(5000);
+    assert.deepEqual([external.list()[0]?.status.value, external.list()[0]?.status.reason], ['working', null]);
+    // The answer comes and the turn is over. The command runs on, so Claude goes on listing the session as busy.
+    more([assistant('m-b2', text('Started.')), system('turn_duration', { durationMs: 3000 })]);
+    const answered = Date.now();
+    await external.refresh();
+    const resting = external.list()[0]?.status;
+    assert.deepEqual([resting?.value, resting?.reason], ['idle', 'background']);
+    assert.ok((resting?.at ?? 0) >= answered, 'since it was seen to rest');
+    await external.refresh();
+    assert.equal(external.list()[0]?.status, resting, 'the same while nothing changes');
+    // Asked again, it is at work again; its answer, and it rests.
+    more([prompt('is it up?')]);
+    await external.refresh();
+    assert.equal(external.list()[0]?.status.value, 'working');
+    more([assistant('m-b3', text('It is.'))]);
+    await external.refresh();
+    assert.deepEqual([external.list()[0]?.status.value, external.list()[0]?.status.reason], ['idle', 'background']);
+    // The command has ended: Claude lists the session as idle, and nothing is said of the background any more.
+    state.answer = [{ ...entry, status: 'idle' }];
+    await external.refresh();
+    assert.deepEqual([external.list()[0]?.status.value, external.list()[0]?.status.reason], ['idle', null]);
+  });
   test('one that does not say which conversation it is in or where it runs is not shown, nor one on another machine', async () => {
     const { external, state } = watcher();
     after(() => external.close());

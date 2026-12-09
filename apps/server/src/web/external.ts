@@ -3,9 +3,9 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { SessionInfo, TranscriptSegment } from '@agenthouse/protocol';
 import { listedSessions, listedStatus, type ListedSession } from '../claude/sessions';
-import { initialTelemetry } from '../claude/status';
+import { initialTelemetry, turnEnded } from '../claude/status';
 import { findTranscript, latestRun, transcriptFile, type LatestRun } from '../claude/transcript';
-import { readTail, tailLines } from '../shared/tail';
+import { tailRecords } from '../shared/tail';
 
 /**
  * How often Claude Code is asked for its sessions while a page is open (the
@@ -43,20 +43,6 @@ async function fileState(file: string): Promise<{ key: string; at: number } | nu
   }
 }
 
-/** The records in the end of a transcript, oldest first. */
-async function tailRecords(file: string): Promise<unknown[]> {
-  const tail = await readTail(file, TAIL_BYTES);
-  const records: unknown[] = [];
-  for (const line of tail ? tailLines(tail) : []) {
-    try {
-      records.push(JSON.parse(line.text));
-    } catch {
-      // a line still being written
-    }
-  }
-  return records;
-}
-
 export interface ExternalOptions {
   /** Claude Code's list of sessions, parsed; null when there is none to have (no CLI, an older one, it failed). */
   ask: () => Promise<unknown>;
@@ -77,6 +63,8 @@ interface Watched {
   /** The transcript's size and time when it was last read for what the session runs with. */
   read: string | null;
   run: LatestRun;
+  /** That transcript's latest turn had ended when it was read: a session Claude lists as busy then rests. */
+  turnOver: boolean;
 }
 
 const NO_RUN: LatestRun = { model: null, effort: null, version: null };
@@ -87,8 +75,10 @@ const idOf = (entry: Shown) => `x-${entry.pid}-${entry.startedAt ?? 0}`;
 /**
  * The Claude Code sessions that run on this machine and AgentHouse did not
  * start (a terminal, an editor): found in Claude's own list, asked for while
- * someone looks, and shown read-only. Their state comes from the list; their
- * conversation, model and effort from their transcripts. 'change' fires when
+ * someone looks, and shown read-only. Their state comes from the list, and
+ * their conversation, model and effort from their transcripts: so does whether
+ * one the list calls busy is at work on an answer, or rests while something it
+ * left running goes on (`listedStatus`). 'change' fires when
  * what is shown of them changes.
  */
 export class ExternalSessions extends EventEmitter {
@@ -208,6 +198,7 @@ export class ExternalSessions extends EventEmitter {
     let sinceSearch = before?.sinceSearch ?? SEARCH_EVERY;
     let read = before?.read ?? null;
     let run = before?.run ?? NO_RUN;
+    let turnOver = before?.turnOver ?? false;
     let current = transcripts.at(-1);
     if (current?.vendorSessionId !== entry.sessionId) {
       // A conversation it was not seen in before: its first, or the one after /clear. Its transcript is
@@ -218,6 +209,7 @@ export class ExternalSessions extends EventEmitter {
       sinceSearch = SEARCH_EVERY;
       read = null;
       run = NO_RUN;
+      turnOver = false;
     }
     let file = await fileState(current.path);
     if (file) found = true;
@@ -233,12 +225,14 @@ export class ExternalSessions extends EventEmitter {
     }
     if (file && file.key !== read) {
       read = file.key;
-      const latest = latestRun(await tailRecords(current.path));
+      const records = await tailRecords(current.path, TAIL_BYTES);
+      const latest = latestRun(records);
       // A turn that wrote more than the tail holds since its last answer keeps what was read before.
       if (latest.model) run = latest;
+      turnOver = turnEnded(records);
     }
     // How long it has been as it is: from when it was last written to when first seen, from now on a change.
-    const status = listedStatus(entry, before?.info.status ?? null, before ? now : (file?.at ?? entry.startedAt ?? now));
+    const status = listedStatus(entry, before?.info.status ?? null, before ? now : (file?.at ?? entry.startedAt ?? now), turnOver);
     const info: SessionInfo = {
       id,
       vendor: 'claude',
@@ -265,6 +259,6 @@ export class ExternalSessions extends EventEmitter {
       invoked: [],
       external: true,
     };
-    return { info, found, sinceSearch, read, run };
+    return { info, found, sinceSearch, read, run, turnOver };
   }
 }

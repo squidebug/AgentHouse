@@ -140,6 +140,8 @@ export const ko = {
   reason: {
     interrupted: '중단됨',
     cleared: '새 대화',
+    // A session started elsewhere whose turn is over while something it left running goes on.
+    background: '백그라운드 작업',
     question: '질문',
     plan: '계획 확인',
     elicitation: '입력 요청',

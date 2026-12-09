@@ -31,6 +31,24 @@ export async function readTail(file: string, bytes: number, from = 0): Promise<T
   }
 }
 
+/**
+ * The records in the end of a file of JSON lines (a transcript), oldest first: the last `bytes` of
+ * it. What is no record is left out: a line cut off where the end begins, one still being written.
+ * None when there is no such file.
+ */
+export async function tailRecords(file: string, bytes: number): Promise<unknown[]> {
+  const tail = await readTail(file, bytes);
+  const records: unknown[] = [];
+  for (const line of tail ? tailLines(tail) : []) {
+    try {
+      records.push(JSON.parse(line.text));
+    } catch {
+      // no record
+    }
+  }
+  return records;
+}
+
 /** A line of a file: its text, and its place there in bytes. */
 export interface TailLine {
   text: string;

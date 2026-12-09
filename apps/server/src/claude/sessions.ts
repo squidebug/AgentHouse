@@ -79,15 +79,26 @@ export function listedActivity(entry: ListedState): Extract<StatusValue, 'idle' 
   return /permission/i.test(entry.waitingFor ?? '') ? 'awaiting_permission' : 'awaiting_input';
 }
 
+/** Why a session rests though Claude lists it as busy: its turn is over, and something it left running goes on. */
+export const BACKGROUND_REASON = 'background';
+
 /**
  * The status of a session of which the list is all that is known. Nothing
  * says which tool it runs or waits with. `before` is kept, with its time,
  * while it still says the same.
+ *
+ * Claude lists a session as busy for as long as anything of it runs: a turn, and just as much a
+ * command or a sub-agent that a turn left running in the background while the terminal waits for
+ * the user (measured, 2.1.337: busy for all of a `sleep 45` after the turn that started it). The
+ * list cannot tell the two apart; the transcript can. `turnOver`: its latest turn has ended, so a
+ * busy session is not at work on an answer: it rests, with work in the background.
  */
-export function listedStatus(entry: ListedState, before: SessionStatus | null, at: number): SessionStatus {
-  const value = listedActivity(entry) ?? 'unobserved';
+export function listedStatus(entry: ListedState, before: SessionStatus | null, at: number, turnOver = false): SessionStatus {
+  const listed = listedActivity(entry) ?? 'unobserved';
+  const resting = listed === 'working' && turnOver;
+  const value = resting ? 'idle' : listed;
   // An approval needs no more words; anything else it waits for is said as Claude says it.
-  const reason = isAsking(value) && value !== 'awaiting_permission' ? (entry.waitingFor ?? null) : null;
+  const reason = resting ? BACKGROUND_REASON : isAsking(value) && value !== 'awaiting_permission' ? (entry.waitingFor ?? null) : null;
   if (before?.value === value && before.reason === reason) return before;
   return { value, reason, tool: null, error: false, at };
 }

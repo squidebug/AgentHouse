@@ -136,6 +136,7 @@ export const en: Strings = {
   reason: {
     interrupted: 'Interrupted',
     cleared: 'New conversation',
+    background: 'Background work',
     question: 'Question',
     plan: 'Plan review',
     elicitation: 'Input requested',

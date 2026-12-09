@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { isAsking, type AccountLimits, type RateWindow, type SessionStatus, type SessionTelemetry, type StatusValue } from '@agenthouse/protocol';
-import { text } from './json';
+import { obj, text } from './json';
 import { listedActivity, type ListedState } from './sessions';
 
 /** The fields of a Claude Code hook event that the status and the agent tree read; everything else is dropped. */
@@ -292,6 +292,46 @@ export function isInterrupt(content: unknown): boolean {
     const b = block as { type?: unknown; text?: unknown } | null;
     return b?.type === 'text' && typeof b.text === 'string' && isInterruptText(b.text);
   });
+}
+
+/**
+ * Whether the conversation's latest turn has ended, as far as these records say (the lines of a
+ * transcript's end, oldest first). Read from the end: the first record that is part of a turn
+ * decides. An answer that calls no tool ended it, and so did an interrupt; a prompt, a tool
+ * result or an answer that calls a tool means it goes on. What is part of no turn is passed over:
+ * the CLI's notes about itself, a summary for a user who was away, a sub-agent's records, and a
+ * slash command the CLI answered itself (/model: its output follows it). False when nothing tells:
+ * a turn is taken for ended only on the word of a record.
+ *
+ * It tells what no event does of a session started elsewhere, which Claude's list calls busy for as
+ * long as anything of it runs.
+ */
+export function turnEnded(records: unknown[]): boolean {
+  // The output of a slash command has been passed: the command before it is the one that printed it.
+  let answered = false;
+  for (let i = records.length - 1; i >= 0; i -= 1) {
+    const record = obj(records[i]);
+    if (!record || record.isSidechain === true) continue;
+    if (record.type === 'system' && record.subtype === 'turn_duration') return true;
+    if (record.type === 'assistant') {
+      const stopped = obj(record.message)?.stop_reason;
+      return typeof stopped === 'string' && stopped !== 'tool_use' && stopped !== 'pause_turn';
+    }
+    if (record.type !== 'user') continue;
+    const content = obj(record.message)?.content;
+    const start = typeof content === 'string' ? content.trimStart() : '';
+    if (start.startsWith('<local-command-caveat>')) continue;
+    if (start.startsWith('<local-command-stdout>') || start.startsWith('<local-command-stderr>')) {
+      answered = true;
+      continue;
+    }
+    if (answered && (start.startsWith('<command-name>') || start.startsWith('<command-message>'))) {
+      answered = false;
+      continue;
+    }
+    return isInterrupt(content);
+  }
+  return false;
 }
 
 /**
