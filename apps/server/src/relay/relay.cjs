@@ -27,6 +27,9 @@ try {
   // no config: behave as a no-op
 }
 
+// `direct` in the config: the session's other hook events are posted by Claude itself, and a hook event
+// that comes this way is one it sends no such way. The host is told so with it, and so notices a session
+// from which nothing else comes.
 function post(path, body) {
   return new Promise((resolve) => {
     if (!config || !config.port || !config.token) return resolve();
@@ -36,7 +39,7 @@ function post(path, body) {
         port: config.port,
         path,
         method: 'POST',
-        headers: { authorization: `Bearer ${config.token}`, 'content-type': 'application/json', 'content-length': body.length },
+        headers: { authorization: `Bearer ${config.token}`, 'content-type': 'application/json', 'content-length': body.length, ...(config.direct && path === '/hook' ? { 'x-agenthouse-hooks': 'direct' } : {}) },
         timeout: 1500,
       },
       (res) => {

@@ -137,6 +137,7 @@ export const en: Strings = {
     interrupted: 'Interrupted',
     cleared: 'New conversation',
     background: 'Background work',
+    nohooks: 'No hooks arrive',
     question: 'Question',
     plan: 'Plan review',
     elicitation: 'Input requested',

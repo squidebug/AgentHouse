@@ -509,13 +509,17 @@ async function runExternal(id) {
   }
 }
 
-/** A hook of the session just started, as its settings file has it (the one session whose files the state folder holds). */
-function relayHook() {
+/**
+ * A hook of the session just started, as its settings file has it (the one session whose files the state
+ * folder holds): the one for a session's start, which is always a command the relay runs as, or the one
+ * for another event, which a Claude that can do so posts to the host itself.
+ */
+function sessionHook(event = 'SessionStart') {
   try {
     const runs = path.join(home, 'run');
     for (const protocol of readdirSync(runs)) {
       for (const dir of readdirSync(path.join(runs, protocol))) {
-        const hook = JSON.parse(readFileSync(path.join(runs, protocol, dir, 'settings.json'), 'utf8')).hooks?.SessionStart?.[0]?.hooks?.[0];
+        const hook = JSON.parse(readFileSync(path.join(runs, protocol, dir, 'settings.json'), 'utf8')).hooks?.[event]?.[0]?.hooks?.[0];
         if (hook) return hook;
       }
     }
@@ -558,10 +562,13 @@ try {
   if (apart) await trustFolder(id, term);
 
   // What Claude was given to run as the relay: the session's own settings file, in the canary's state folder.
-  const hook = relayHook();
+  const hook = sessionHook();
   const relay = !hook ? 'not found' : /^node "/.test(hook.command) ? 'the node on PATH' : /ELECTRON_RUN_AS_NODE/.test(hook.command) ? `the Node inside Electron, written for ${hook.shell ?? 'sh'}` : 'the node that runs the servers, by its path';
   console.log(`INFO  servers on ${runtime.name}; the relay runs on ${relay}`);
   if (withoutNode) check(Boolean(hook) && relay !== 'the node on PATH', 'no node on PATH: the relay runs on the Node that runs the servers');
+  // Which way the events after the start come: posted by Claude itself, or each through a shell and the relay.
+  const posted = sessionHook('Stop')?.type === 'http';
+  console.log(`INFO  hook events after the start: ${posted ? 'posted by Claude itself' : 'through the relay, a command each'}`);
 
   const ready = await waitFor(id, (s) => s.status.value === 'idle', 30_000);
   if (!check(ready?.status.value === 'idle', 'hooks report in (idle after SessionStart)', describe(ready))) console.log(await term.text());
@@ -626,6 +633,12 @@ try {
     // Only subscription logins report plan limits, so this is information, not a check.
     const claude = limits.find((l) => l.vendor === 'claude');
     console.log(`INFO  plan limits: ${claude ? `5h ${claude.fiveHour?.usedPct ?? '-'}%, 7d ${claude.sevenDay?.usedPct ?? '-'}%` : 'none reported'}`);
+  }
+  // A Claude that was to post its events itself and sent none would be told so by now: a turn has ended.
+  if (withTurn && posted) {
+    const sessions = (await api('GET', '/api/sessions')).json ?? [];
+    const lost = sessions.filter((s) => s.status.reason === 'nohooks').map((s) => s.title);
+    check(lost.length === 0, 'the hook events Claude posts itself came', lost.join(', '));
   }
   events.close();
   term.close();

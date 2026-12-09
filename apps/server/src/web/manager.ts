@@ -5,9 +5,11 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { CODEX_EFFORTS, VENDOR_NAMES, type AccountLimits, type CliStatus, type ComposeRequest, type LaunchOptions, type LinkKind, type SessionInfo, type SessionLink, type Vendor } from '@agenthouse/protocol';
 import { askSessions } from '../claude/sessions';
+import { HOOKS_LOST_REASON } from '../claude/status';
 import { claudeConfigDir } from '../claude/settings';
 import { AGENTS_JSON_SINCE, HOOK_SHELL_SINCE, SUBAGENT_STATUS_LINE_SINCE, versionAtLeast } from '../claude/versions';
-import { buildLaunch, LaunchError } from './cli/launch';
+import { readAppSettings, writeAppSettings } from './app-settings';
+import { buildLaunch, LaunchError, postedHooksBlocker } from './cli/launch';
 import { scriptCommand } from './cli/resolve';
 import { EnvService, INSTALL_COMMAND, needsNodeText } from './doctor';
 import { ExternalSessions } from './external';
@@ -79,6 +81,8 @@ export class SessionManager extends EventEmitter {
   /** The Claude Code sessions started elsewhere; null when they are not looked for. */
   private readonly external: ExternalSessions | null;
   private readonly onExternal = () => this.emit('change');
+  /** The Claude Code version a session of which was to post its hook events itself and sent none (settings.json); null when none was seen to. */
+  private postedLost: string | null;
 
   constructor(private readonly options: ManagerOptions) {
     super();
@@ -90,7 +94,9 @@ export class SessionManager extends EventEmitter {
     this.linkStore = new LinkStore(linksFile(host.stateDir));
     this.linkStore.prune(this.known);
     this.faces = new Faces(facesFile(host.stateDir));
+    this.postedLost = readAppSettings(host.stateDir).postedHooksLost ?? null;
     this.onChange = () => {
+      this.notePostedLost(host.sessions());
       this.registry.record(host.sessions());
       this.emit('change');
       if (this.linkStore.prune(this.known)) this.emit('links');
@@ -106,6 +112,24 @@ export class SessionManager extends EventEmitter {
         ? null
         : new ExternalSessions({ ask: options.claudeSessions ?? (() => this.askClaude()), own: () => host.sessions(), configDir: claudeConfigDir() });
     this.external?.on('change', this.onExternal);
+  }
+
+  /**
+   * A session whose Claude was to post its hook events itself says that none came (the host noticed,
+   * `ClaudeObserver`): the sessions of that Claude started from now on are given commands for them,
+   * also after the web server started anew. That one session stays as it is, not observed.
+   */
+  private notePostedLost(sessions: SessionInfo[]): void {
+    const lost = sessions.find((s) => s.vendor === 'claude' && s.status.value === 'unobserved' && s.status.reason === HOOKS_LOST_REASON && s.cli.version !== null);
+    const version = lost?.cli.version ?? null;
+    if (version === null || version === this.postedLost) return;
+    this.postedLost = version;
+    try {
+      const { stateDir } = this.options.host;
+      writeAppSettings(stateDir, { ...readAppSettings(stateDir), postedHooksLost: version });
+    } catch {
+      // not saved: known until the web server ends, and found out again after that
+    }
   }
 
   /** The installed Claude Code's list of its sessions; null when there is no Claude to ask, or one from before it had the list. */
@@ -232,7 +256,16 @@ export class SessionManager extends EventEmitter {
     const spec = await buildLaunch(opts, install, cwd, {
       efforts,
       ...(hookToken
-        ? { observe: { port: this.options.host.port, token: hookToken, subagents: versionAtLeast(install.version, SUBAGENT_STATUS_LINE_SINCE), shells: versionAtLeast(install.version, HOOK_SHELL_SINCE) } }
+        ? {
+            observe: {
+              port: this.options.host.port,
+              token: hookToken,
+              subagents: versionAtLeast(install.version, SUBAGENT_STATUS_LINE_SINCE),
+              shells: versionAtLeast(install.version, HOOK_SHELL_SINCE),
+              // Claude posts its events itself where it can: no shell and no node is started for them. The test double takes none.
+              http: opts.vendor === 'claude' && postedHooksBlocker(install.version, cwd, this.postedLost) === null,
+            },
+          }
         : {}),
       tempRoot: this.options.host.runDir,
       titles: this.list().map((session) => session.title),

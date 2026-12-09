@@ -14,6 +14,8 @@ import { relayCommand } from '../src/web/cli/launch';
 interface Received {
   path: string | undefined;
   auth: string | undefined;
+  /** What the relay says of the session's other events (`x-agenthouse-hooks`). */
+  hooks: string | string[] | undefined;
   body: string;
 }
 
@@ -31,7 +33,7 @@ before(async () => {
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
     req.on('end', () => {
-      received.push({ path: req.url, auth: req.headers.authorization, body: Buffer.concat(chunks).toString('utf8') });
+      received.push({ path: req.url, auth: req.headers.authorization, hooks: req.headers['x-agenthouse-hooks'], body: Buffer.concat(chunks).toString('utf8') });
       res.writeHead(204);
       res.end();
     });
@@ -69,6 +71,22 @@ describe('hook relay', () => {
     assert.ok(posted);
     assert.equal(posted.auth, 'Bearer secret');
     assert.equal(posted.body, event);
+    assert.equal(posted.hooks, undefined, 'a relay that passes on every event says nothing more');
+  });
+
+  test("where Claude posts the session's other events itself, the relay says so with the one it passes on", async () => {
+    const event = JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'direct' });
+    assert.deepEqual(await runRelay('hook', { port, token: 'direct-secret', direct: true }, event).then((r) => [r.code, r.stdout]), [0, '']);
+    assert.deepEqual(
+      received.filter((r) => r.auth === 'Bearer direct-secret').map((r) => [r.path, r.hooks, r.body]),
+      [['/hook', 'direct', event]],
+    );
+    // A status line says nothing of hooks, whatever the session's are.
+    await runRelay('status', { port, token: 'direct-status', direct: true }, '{"model":{}}');
+    assert.deepEqual(
+      received.filter((r) => r.auth === 'Bearer direct-status').map((r) => [r.path, r.hooks]),
+      [['/status', undefined]],
+    );
   });
 
   test('the same command line works when Claude runs hooks in PowerShell (Windows without Git Bash)', { skip: process.platform !== 'win32' }, async () => {

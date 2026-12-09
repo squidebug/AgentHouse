@@ -234,8 +234,21 @@ export class EnvService {
   async report(refresh = false, lang: Lang = 'ko'): Promise<EnvReport> {
     const { facts, blocker } = await this.found(refresh);
     const clis = { claude: spoken(facts.clis.claude, lang), codex: spoken(facts.clis.codex, lang) };
-    const messages = [...messagesFor(facts, blocker, lang), ...(this.host ? await hostMessages(this.host, lang) : [])];
+    const messages = [...messagesFor(facts, blocker, lang), ...this.postedLostMessages(facts, lang), ...(this.host ? await hostMessages(this.host, lang) : [])];
     return { ...facts, clis, messages };
+  }
+
+  /**
+   * A session of the Claude that would be launched was to post its hook events itself, and none came
+   * (settings.json): its sessions are given commands for them, which is how it was before. Read at
+   * every report: it is found out while sessions run.
+   */
+  private postedLostMessages(facts: Facts, lang: Lang): EnvMessage[] {
+    const { claude } = facts.clis;
+    const version = claude.selected === null ? null : (claude.installs[claude.selected]?.version ?? null);
+    if (!this.stateDir || version === null || readAppSettings(this.stateDir).postedHooksLost !== version) return [];
+    const text = lang === 'en' ? `Claude Code ${version}: the hook events it was to send itself did not arrive, so they are taken through commands as before.` : `Claude Code ${version}: 직접 보낸 hook이 오지 않아 이전처럼 명령으로 받습니다.`;
+    return [{ id: 'ENV_CLAUDE_HOOKS_NOT_POSTED', level: 'info', text }];
   }
 
   async cli(vendor: Vendor, refresh = false, lang: Lang = 'ko'): Promise<CliStatus> {

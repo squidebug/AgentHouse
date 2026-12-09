@@ -142,6 +142,8 @@ export const ko = {
     cleared: '새 대화',
     // A session started elsewhere whose turn is over while something it left running goes on.
     background: '백그라운드 작업',
+    // A Claude that was to send its hook events itself, and from which none came.
+    nohooks: 'hook이 오지 않음',
     question: '질문',
     plan: '계획 확인',
     elicitation: '입력 요청',

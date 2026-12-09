@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -75,6 +75,41 @@ test('an observed claude session gets relay hooks and keeps the user status line
   } finally {
     if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
     else process.env.CLAUDE_CONFIG_DIR = previous;
+    await rm(configDir, { recursive: true, force: true });
+  }
+});
+
+test('a claude that posts its hook events itself is given the host to post them to, and its token in a header; the start and the status lines stay commands', async () => {
+  // A config folder with no status line of the user's in it: the relay is told of none to run.
+  const configDir = await mkdtemp(path.join(os.tmpdir(), 'agenthouse-claude-config-'));
+  const previous = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = configDir;
+  let made: string | undefined;
+  try {
+    const spec = await buildLaunch({ vendor: 'claude' }, install, cwd, { observe: { port: 4321, token: 'secret', subagents: true, http: true } });
+    made = spec.tempPaths[0];
+    const settingsPath = spec.args[spec.args.indexOf('--settings') + 1] ?? '';
+    const settings = JSON.parse(readFileSync(settingsPath, 'utf8')) as { hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>>; statusLine: { type: string }; subagentStatusLine: { type: string } };
+    assert.deepEqual(Object.keys(settings.hooks).sort(), [...HOOK_EVENTS].sort());
+    for (const name of HOOK_EVENTS) {
+      const groups = settings.hooks[name] ?? [];
+      assert.equal(groups.length, 1, name);
+      const [hook, ...more] = groups[0]?.hooks ?? [];
+      assert.equal(more.length, 0, name);
+      // Claude sends a session's start no such way (2.1.337): it would never come.
+      if (name === 'SessionStart') assert.deepEqual([hook?.type, hook?.async, String(hook?.command).includes('relay.cjs')], ['command', true, true]);
+      // The answer is waited for, so not for long; and the token is not in the address, which Claude writes into the transcript.
+      else assert.deepEqual(hook, { type: 'http', url: 'http://127.0.0.1:4321/hook', headers: { Authorization: 'Bearer secret' }, timeout: 5 }, name);
+    }
+    assert.deepEqual([settings.statusLine.type, settings.subagentStatusLine.type], ['command', 'command'], 'a status line is a command, whatever the hooks are');
+    // The relay is told, so that it tells the host with the start it passes on.
+    assert.deepEqual(JSON.parse(readFileSync(path.join(path.dirname(settingsPath), 'relay.json'), 'utf8')), { port: 4321, token: 'secret', direct: true });
+    // Both files hold the token: the user's alone, where the system has such a thing to say.
+    if (!isWindows) for (const name of ['settings.json', 'relay.json']) assert.equal(statSync(path.join(path.dirname(settingsPath), name)).mode & 0o777, 0o600, name);
+  } finally {
+    if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = previous;
+    if (made) await rm(made, { recursive: true, force: true });
     await rm(configDir, { recursive: true, force: true });
   }
 });

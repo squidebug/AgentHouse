@@ -13,11 +13,19 @@ export interface RelayInbox {
   limits(update: Omit<AccountLimits, 'vendor'>): void;
 }
 
+/** What the relay says with an event when the session's other events are to come from the CLI itself (`relay.cjs`). */
+const REST_DIRECT = 'direct';
+
 /**
  * POST /hook, /status and /subagents (the sub-agent status line) from a
- * session's relay. The hook token picks the session; browsers (which always
- * send Origin) are refused like on /control. Returns false for any other
- * request, which the caller answers.
+ * session: its relay, or for a hook event the CLI itself (a hook of type
+ * "http"). The hook token picks the session; browsers (which always send
+ * Origin) are refused like on /control. Returns false for any other request,
+ * which the caller answers.
+ *
+ * The CLI waits for the answer to an event it posts, and takes anything but
+ * success for a failed hook: what came with a session's token is answered at
+ * once, before it is looked at, and with success also when it is dropped.
  */
 export function receiveFromRelay(req: IncomingMessage, res: ServerResponse, inbox: RelayInbox): boolean {
   const route = req.method === 'POST' ? req.url : undefined;
@@ -37,7 +45,7 @@ export function receiveFromRelay(req: IncomingMessage, res: ServerResponse, inbo
     if (size <= MAX_EVENT_BYTES) chunks.push(chunk);
   });
   req.on('end', () => {
-    res.writeHead(size > MAX_EVENT_BYTES ? 413 : 204);
+    res.writeHead(204);
     res.end();
     if (size > MAX_EVENT_BYTES) return;
     let payload: unknown;
@@ -48,7 +56,7 @@ export function receiveFromRelay(req: IncomingMessage, res: ServerResponse, inbo
     }
     if (!payload || typeof payload !== 'object') return;
     if (route === '/hook') {
-      observer.onHook(payload as HookEvent);
+      observer.onHook(payload as HookEvent, req.headers['x-agenthouse-hooks'] === REST_DIRECT);
       return;
     }
     if (route === '/subagents') {

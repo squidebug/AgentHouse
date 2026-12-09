@@ -13,5 +13,14 @@ export const SUBAGENT_STATUS_LINE_SINCE = [2, 1, 322];
  * checked on 2.1.331; an older version runs it with the shell it would pick anyway.
  */
 export const HOOK_SHELL_SINCE = [2, 1, 331];
+/**
+ * Hooks of type "http": Claude posts an event to an address itself, and no program is started for
+ * it. As checked on 2.1.337: they are taken from --settings, sent to a loopback address with the
+ * headers as written (also with a proxy in the environment), waited for, and an empty 204 is an
+ * answer; none is sent for SessionStart. Claude has had them since 2.1.63, and its changelog says
+ * that until 2.1.340 some computers refused them at localhost: where they do not come, that is
+ * noticed and the next session is given commands again (`host/observer.ts`, `web/manager.ts`).
+ */
+export const HTTP_HOOKS_SINCE = [2, 1, 337];
 
 export { versionAtLeast } from '../shared/version';

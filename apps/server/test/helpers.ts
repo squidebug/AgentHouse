@@ -192,7 +192,9 @@ export async function login(app: { port: number; loginUrl(): string }): Promise<
 /**
  * A stand-in Claude Code installed in `bin` the way npm does (a .cmd shim to a
  * script on Windows, an executable elsewhere). It answers `--version` and
- * `auth status --json` as the real one does; returns the file to run.
+ * `auth status --json` as the real one does; returns the file to run. Started
+ * as a session (with the settings a launch gives it) it does nothing and stays
+ * until it is ended: what it was launched with can be looked at meanwhile.
  */
 export function installFakeClaude(bin: string, version = '9.9.9'): string {
   const source = [
@@ -200,6 +202,7 @@ export function installFakeClaude(bin: string, version = '9.9.9'): string {
     "const args = process.argv.slice(2).join(' ');",
     `if (args === '--version') console.log('${version} (Claude Code)');`,
     "else if (args === 'auth status --json') console.log(JSON.stringify({ loggedIn: true }));",
+    "else if (process.argv.includes('--settings')) process.stdin.resume();",
     '',
   ].join('\n');
   return installScript(bin, 'claude', source);

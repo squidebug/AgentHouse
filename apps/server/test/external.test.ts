@@ -127,6 +127,14 @@ describe("Claude Code's own list of sessions", () => {
     assert.equal(turnEnded([prompt('hello'), assistant('m6', text('Hi.')), caveat, model]), false);
     assert.equal(turnEnded([prompt('hello'), assistant('m6', text('Hi.')), local('<command-name>/review</command-name>'), local('Review the change.', { isMeta: true })]), false, 'a command that is a prompt');
     assert.equal(turnEnded(['not a record', 7, null]), false);
+    // Asked of a conversation that was gone on with: only what was written since counts, and what says no time does not.
+    const before = [prompt('hello'), assistant('m7', text('Hi.'))];
+    const gap = Date.parse(before[1]!.timestamp) + 500;
+    assert.equal(turnEnded(before, gap), false, 'a turn from before');
+    assert.equal(turnEnded([...before, prompt('again')], gap), false, 'asked since, not answered');
+    assert.equal(turnEnded([...before, prompt('again'), assistant('m8', text('Hi again.'))], gap), true);
+    assert.equal(turnEnded([...before, prompt('again'), interrupt()], gap), true);
+    assert.equal(turnEnded([...before, { type: 'system', subtype: 'turn_duration' }], gap), false);
   });
 
   test('the test double stands in for the command, with what a check wrote for it', async () => {

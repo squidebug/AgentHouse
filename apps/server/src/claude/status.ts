@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { isAsking, type AccountLimits, type RateWindow, type SessionStatus, type SessionTelemetry, type StatusValue } from '@agenthouse/protocol';
-import { obj, text } from './json';
+import { obj, text, type Json } from './json';
 import { listedActivity, type ListedState } from './sessions';
 
 /** The fields of a Claude Code hook event that the status and the agent tree read; everything else is dropped. */
@@ -40,6 +40,10 @@ function status(value: StatusValue, at: number, extra: Partial<SessionStatus> = 
 export const initialStatus = (at = Date.now()) => status('starting', at);
 /** For a CLI that reports no turns: only that it runs. */
 export const unobservedStatus = (at = Date.now()) => status('unobserved', at);
+/** Why a session is not observed though its hooks were set: the events it was to send itself do not come. */
+export const HOOKS_LOST_REASON = 'nohooks';
+/** For a Claude whose hook events were awaited straight from it and do not come: what it does is not known from here on. */
+export const hooksLostStatus = (at = Date.now()) => status('unobserved', at, { reason: HOOKS_LOST_REASON });
 export const initialTelemetry = (): SessionTelemetry => ({ level: 'minimal', model: null, effort: null, contextPct: null, contextWindow: null, costUsd: null });
 
 // Tools that wait for the user instead of running.
@@ -294,6 +298,9 @@ export function isInterrupt(content: unknown): boolean {
   });
 }
 
+/** Whether a record of a transcript says it was written after that time. One that says no time was not. */
+const writtenAfter = (record: Json, since: number) => typeof record.timestamp === 'string' && Date.parse(record.timestamp) > since;
+
 /**
  * Whether the conversation's latest turn has ended, as far as these records say (the lines of a
  * transcript's end, oldest first). Read from the end: the first record that is part of a turn
@@ -301,21 +308,23 @@ export function isInterrupt(content: unknown): boolean {
  * result or an answer that calls a tool means it goes on. What is part of no turn is passed over:
  * the CLI's notes about itself, a summary for a user who was away, a sub-agent's records, and a
  * slash command the CLI answered itself (/model: its output follows it). False when nothing tells:
- * a turn is taken for ended only on the word of a record.
+ * a turn is taken for ended only on the word of a record. With `since`, only on the word of one
+ * written after that time: a conversation that is gone on with has turns from before.
  *
- * It tells what no event does of a session started elsewhere, which Claude's list calls busy for as
- * long as anything of it runs.
+ * It tells what no event does: of a session started elsewhere, which Claude's list calls busy for as
+ * long as anything of it runs; and of a session whose events are awaited and do not come.
  */
-export function turnEnded(records: unknown[]): boolean {
+export function turnEnded(records: unknown[], since = 0): boolean {
   // The output of a slash command has been passed: the command before it is the one that printed it.
   let answered = false;
   for (let i = records.length - 1; i >= 0; i -= 1) {
     const record = obj(records[i]);
     if (!record || record.isSidechain === true) continue;
-    if (record.type === 'system' && record.subtype === 'turn_duration') return true;
+    const ended = (yes: boolean) => yes && (since === 0 || writtenAfter(record, since));
+    if (record.type === 'system' && record.subtype === 'turn_duration') return ended(true);
     if (record.type === 'assistant') {
       const stopped = obj(record.message)?.stop_reason;
-      return typeof stopped === 'string' && stopped !== 'tool_use' && stopped !== 'pause_turn';
+      return ended(typeof stopped === 'string' && stopped !== 'tool_use' && stopped !== 'pause_turn');
     }
     if (record.type !== 'user') continue;
     const content = obj(record.message)?.content;
@@ -329,7 +338,7 @@ export function turnEnded(records: unknown[]): boolean {
       answered = false;
       continue;
     }
-    return isInterrupt(content);
+    return ended(isInterrupt(content));
   }
   return false;
 }

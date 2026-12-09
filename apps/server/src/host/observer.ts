@@ -12,20 +12,27 @@ import {
   Dialogs,
   endsWithInterrupt,
   exitedStatus,
+  hooksLostStatus,
   initialStatus,
   initialTelemetry,
   interruptedStatus,
   isClaudeTranscript,
+  turnEnded,
   unobservedStatus,
   type HookEvent,
   type StatusLineInput,
 } from '../claude/status';
 import { sameSecret } from '../shared/compare';
-import { readTail } from '../shared/tail';
+import { readTail, tailRecords } from '../shared/tail';
 
 // Claude's first hook (SessionStart) comes within a few seconds; none by then
 // means hooks are blocked (e.g. by managed policy) and only the terminal is left.
 const FIRST_HOOK_WAIT_MS = 30_000;
+// A session whose events Claude is to post itself has ended a turn, and none has come: by this long
+// after its status line last ran, the event that ends a turn would have.
+const POSTED_WAIT_MS = 2000;
+// The end of a transcript that says whether a turn has ended (the last answer and what follows it).
+const TURN_TAIL_BYTES = 256 * 1024;
 
 const BUSY = new Set<StatusValue>(['working', 'awaiting_permission', 'awaiting_input']);
 
@@ -159,6 +166,14 @@ export class ClaudeObserver extends Observer {
   private readonly tracker: AgentTracker;
   private readonly background = new BackgroundTracker();
   private askShown: { ask: AgentAsk; status: SessionStatus } | null = null;
+  /**
+   * Since when this session's events are awaited from the CLI itself (hooks of type "http"): its relay
+   * said so with the one event it passes on. Null when they are not, and once one has come.
+   */
+  private postedSince: number | null = null;
+  /** An event has come that the relay did not say that with: from the CLI itself, or from a relay that passes on every one. */
+  private posted = false;
+  private postedCheck: 'none' | 'pending' | 'lost' = 'none';
 
   constructor(private readonly options: ClaudeObserverOptions) {
     super(options.vendorSessionId, initialStatus());
@@ -195,11 +210,18 @@ export class ClaudeObserver extends Observer {
     return sameSecret(candidate, this.options.token);
   }
 
-  /** One hook event from the CLI's relay. */
-  onHook(event: HookEvent): void {
+  /**
+   * One hook event: from the CLI's relay, or from the CLI itself. `restPosted`: the relay passed it on
+   * and says the CLI is to post the session's other events itself.
+   */
+  onHook(event: HookEvent, restPosted = false): void {
     if (this.done) return;
     clearTimeout(this.hookWait);
     const at = Date.now();
+    if (!restPosted) {
+      this.posted = true;
+      this.postedSince = null;
+    } else if (!this.posted && this.postedSince === null) this.postedSince = at;
     let changed = this.noteTranscript(event);
     const named = conversationId(event.session_id);
     if (event.hook_event_name === 'SessionStart' && named !== null && named !== this.vendorSessionId) {
@@ -298,10 +320,41 @@ export class ClaudeObserver extends Observer {
   /** The CLI's status line input: model, effort, context use, cost. */
   onStatusLine(line: StatusLineInput): void {
     if (this.done) return;
+    // It runs as the conversation goes on, through the relay whatever becomes of the events.
+    this.checkPostedSoon();
     const next = applyStatusLine(this.telemetry, line);
     if (JSON.stringify(next) === JSON.stringify(this.telemetry)) return;
     this.telemetry = next;
     this.emit('change');
+  }
+
+  /**
+   * Claude was to post this session's events itself and none has come. Nothing says so by itself: a
+   * session nobody has asked anything sends none either. So the transcript is asked: a turn that
+   * has ended since then had events (a prompt, its end), and a session they did not come from is
+   * one whose state is not known (a policy on such hooks, a proxy, a Claude that refuses the address).
+   * It says so in place of a state that would be wrong, and the web server gives the next session
+   * commands again. An event that comes after all puts the state right.
+   */
+  private checkPostedSoon(): void {
+    if (this.postedSince === null || this.postedCheck !== 'none') return;
+    this.postedCheck = 'pending';
+    setTimeout(() => {
+      this.turnEndedUnseen()
+        .catch(() => false)
+        .then((lost) => {
+          this.postedCheck = lost ? 'lost' : 'none';
+          if (lost) this.setMain(hooksLostStatus());
+        });
+    }, POSTED_WAIT_MS).unref();
+  }
+
+  private async turnEndedUnseen(): Promise<boolean> {
+    const since = this.postedSince;
+    const transcript = this.transcripts.at(-1)?.path;
+    if (since === null || !transcript) return false;
+    const ended = turnEnded(await tailRecords(transcript, TURN_TAIL_BYTES), since);
+    return ended && !this.done && this.postedSince !== null;
   }
 
   /** Esc or Ctrl+C during a turn, or any key on an open dialog, can end or resume the turn without a hook saying so. */

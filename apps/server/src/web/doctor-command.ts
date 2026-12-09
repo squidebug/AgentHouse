@@ -8,9 +8,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { VENDOR_NAMES, type CliStatus, type EnvMessage, type EnvReport } from '@agenthouse/protocol';
 import { gitBashPath } from '../claude/settings';
-import { AGENTS_JSON_SINCE, SUBAGENT_STATUS_LINE_SINCE, versionAtLeast } from '../claude/versions';
+import { AGENTS_JSON_SINCE, HTTP_HOOKS_SINCE, SUBAGENT_STATUS_LINE_SINCE, versionAtLeast } from '../claude/versions';
 import { hostBuildId } from '../shared/build';
-import { commandShell } from './cli/launch';
+import { readAppSettings } from './app-settings';
+import { commandShell, postedHooksBlocker } from './cli/launch';
 import { findOnPath } from './cli/resolve';
 import { EnvService, INSTALL_COMMAND, LOGIN_COMMAND } from './doctor';
 import { hostSummary, olderHosts } from './host-client';
@@ -122,15 +123,30 @@ function claudeFeatureChecks(status: CliStatus): Check[] {
   if (!versionAtLeast(version, SUBAGENT_STATUS_LINE_SINCE)) {
     checks.push({ level: 'info', label: 'Claude Code', detail: `${version}: 서브에이전트 모델·토큰 없음 (2.1.322 이상)`, command: 'claude update' });
   }
+  if (!versionAtLeast(version, HTTP_HOOKS_SINCE)) {
+    checks.push({ level: 'info', label: 'Claude Code', detail: `${version}: hook마다 셸을 띄움 (${HTTP_HOOKS_SINCE.join('.')} 이상은 직접 보냄)`, command: 'claude update' });
+  }
   return checks;
 }
 
-function hookCheck(report: EnvReport): Check {
+/** Why a session's hook events come through commands and are not posted by Claude itself, in a few words; none for a Claude that is too old for it, which has its own line. */
+const NOT_POSTED: Record<'version' | 'lost' | 'policy' | 'proxy', string> = {
+  version: '',
+  lost: ' · 직접 보낸 hook이 오지 않아 명령으로 받음',
+  policy: ' · allowedHttpHookUrls 설정이 있어 명령으로 받음',
+  proxy: ' · 프록시 설정이 있어 명령으로 받음',
+};
+
+function hookCheck(report: EnvReport, stateDir: string): Check {
   const problem = report.messages.find((m) => ['ENV_CLAUDE_HOOKS_BLOCKED', 'ENV_CLAUDE_HOOKS_DISABLED'].includes(m.id));
   if (problem) return { level: 'warn', label: 'hook', detail: problem.text };
-  if (process.platform !== 'win32') return { level: 'ok', label: 'hook', detail: 'sh' };
-  // The shell Claude runs a hook with here: the one the relay's command line is written for.
-  return { level: 'ok', label: 'hook', detail: commandShell() === 'bash' ? `Git Bash · ${gitBashPath()}` : 'PowerShell' };
+  // The shell Claude runs a command with here: the one the relay's command line is written for.
+  const shell = process.platform !== 'win32' ? 'sh' : commandShell() === 'bash' ? `Git Bash · ${gitBashPath()}` : 'PowerShell';
+  // Which way a session started in this folder would get its events: posted by Claude itself, or through the shell.
+  const { claude } = report.clis;
+  const version = claude.selected === null ? null : (claude.installs[claude.selected]?.version ?? null);
+  const blocker = postedHooksBlocker(version, report.defaultCwd, readAppSettings(stateDir).postedHooksLost ?? null);
+  return { level: 'ok', label: 'hook', detail: blocker === null ? `Claude가 직접 보냄 · 시작과 상태줄은 ${shell}` : `${shell}${NOT_POSTED[blocker]}` };
 }
 
 function windowsCheck(build: number | null): Check[] {
@@ -193,7 +209,7 @@ export async function runChecks(options: DoctorOptions): Promise<Check[]> {
     [codex, claude],
   ] as const) {
     checks.push(...cliChecks(status, other, report.messages));
-    if (status.vendor === 'claude' && status.installs.length) checks.push(...claudeFeatureChecks(status), hookCheck(report));
+    if (status.vendor === 'claude' && status.installs.length) checks.push(...claudeFeatureChecks(status), hookCheck(report, options.stateDir));
   }
 
   const folder = await stateDirProblem(options.stateDir, false);

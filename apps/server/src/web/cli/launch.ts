@@ -12,7 +12,8 @@ import {
 import { relayPath } from '../../relay/path';
 import { SESSION_ID } from '../../claude/sessions';
 import { STATUS_EVENTS } from '../../claude/status';
-import { gitBashPath, userStatusLine } from '../../claude/settings';
+import { gitBashPath, httpHookBlocker, userStatusLine } from '../../claude/settings';
+import { HTTP_HOOKS_SINCE } from '../../claude/versions';
 import { isThreadId } from '../../codex/rollout';
 import { NO_DAEMON_SINCE, TITLE_THREAD_ID_SINCE } from '../../codex/versions';
 import { ownNode, type Runtime } from '../../shared/own-node';
@@ -69,12 +70,32 @@ export interface ObserveTarget {
   subagents?: boolean;
   /** Also name the shell a hook's command is written for, when it is written for one (`shell`, a key the CLI must know). */
   shells?: boolean;
+  /** The CLI posts its hook events to the session host itself (hooks of type "http"), all but those it sends no such way. */
+  http?: boolean;
 }
 
-// The events the status reads, plus the sub-agent events for the agent tree.
-// All run async, so Claude never waits for AgentHouse; each one starts the
-// relay once, so events nobody reads are left out.
+// The events the status reads, plus the sub-agent events for the agent tree. Events nobody reads
+// are left out: each costs something. As a command an event starts a shell and the relay (async, so
+// Claude never waits for AgentHouse). Posted by Claude itself it starts nothing, and Claude waits
+// for the session host's answer, which is given before the host looks at the event.
 export const HOOK_EVENTS: readonly string[] = [...STATUS_EVENTS, 'SubagentStart', 'SubagentStop'];
+// Claude posts no event of these itself (2.1.337: such a hook is passed over without a word): the relay stays their way.
+const RELAYED_ALWAYS: ReadonlySet<string> = new Set(['SessionStart']);
+// How long Claude waits for the answer to an event it posts, in seconds, before it goes on without one.
+// The host answers in a few milliseconds; a host that cannot is one whose sessions show nothing either.
+const POSTED_TIMEOUT_S = 5;
+
+/**
+ * Why a session of this Claude is given commands for its hook events, and is not to post them itself;
+ * null when it is to post them. `version`: a Claude from before it was checked, or one that says no
+ * version. `lost`: a session of this version was to post them and none came (`lostVersion`, kept in
+ * settings.json). `policy`, `proxy`: what its settings and the environment say (`httpHookBlocker`).
+ */
+export function postedHooksBlocker(version: string | null, cwd: string, lostVersion: string | null, env: NodeJS.ProcessEnv = process.env): 'version' | 'lost' | 'policy' | 'proxy' | null {
+  if (version === null || !versionAtLeast(version, HTTP_HOOKS_SINCE)) return 'version';
+  if (lostVersion === version) return 'lost';
+  return httpHookBlocker(cwd, env);
+}
 
 /** A shell Claude Code runs a hook or a status line command with. What is written for bash reads the same in sh. */
 export type CommandShell = 'bash' | 'powershell';
@@ -148,8 +169,9 @@ export function relayCommand(mode: 'hook' | 'status' | 'subagent', configPath: s
 }
 
 /**
- * Hooks and status lines that pass everything to the session host through the
- * relay. The user's own status lines keep showing: the relay runs them.
+ * Hooks and status lines that pass everything to the session host: the status lines through the
+ * relay, and the hook events through it too or, where the CLI can, posted by the CLI itself. The
+ * user's own status lines keep showing: the relay runs them.
  */
 async function observeSettings(dir: string, target: ObserveTarget, cwd: string, where: RelayWhere): Promise<Record<string, unknown>> {
   const userLine = userStatusLine(cwd);
@@ -160,15 +182,19 @@ async function observeSettings(dir: string, target: ObserveTarget, cwd: string, 
     token: target.token,
     ...(userLine ? { statusCommand: userLine.command } : {}),
     ...(userAgentLine ? { subagentCommand: userAgentLine.command } : {}),
+    // The relay tells the host so with what it passes on: a host that is then sent nothing else knows something is wrong.
+    ...(target.http ? { direct: true } : {}),
   };
   await writeFile(configPath, JSON.stringify(config), { mode: 0o600 });
   // A hook can say which shell runs it; a status line cannot, and is run by the one the line is written for.
   const asHook = relayCommand('hook', configPath, where);
-  const hook = [{ hooks: [{ type: 'command', command: asHook.command, async: true, ...(target.shells && asHook.shell ? { shell: asHook.shell } : {}) }] }];
+  const relayed = [{ hooks: [{ type: 'command', command: asHook.command, async: true, ...(target.shells && asHook.shell ? { shell: asHook.shell } : {}) }] }];
+  // The token goes in a header: Claude writes a hook's address into the transcript, and no header (2.1.337).
+  const posted = [{ hooks: [{ type: 'http', url: `http://127.0.0.1:${target.port}/hook`, headers: { Authorization: `Bearer ${target.token}` }, timeout: POSTED_TIMEOUT_S }] }];
   return {
     statusLine: { type: 'command', command: relayCommand('status', configPath, where).command, ...(userLine?.padding !== undefined ? { padding: userLine.padding } : {}) },
     ...(target.subagents ? { subagentStatusLine: { type: 'command', command: relayCommand('subagent', configPath, where).command } } : {}),
-    hooks: Object.fromEntries(HOOK_EVENTS.map((name) => [name, hook])),
+    hooks: Object.fromEntries(HOOK_EVENTS.map((name) => [name, target.http && !RELAYED_ALWAYS.has(name) ? posted : relayed])),
   };
 }
 
@@ -267,7 +293,8 @@ export async function buildLaunch(
       if (observe) Object.assign(settings, await observeSettings(dir, observe, cwd, relay));
       if (deny.length) settings.permissions = { deny };
       const settingsPath = path.join(dir, 'settings.json');
-      await writeFile(settingsPath, JSON.stringify(settings));
+      // The session's hook token may be in it (a header of the events Claude posts): the user's alone, as the relay's own file is.
+      await writeFile(settingsPath, JSON.stringify(settings), { mode: 0o600 });
       args.push('--settings', settingsPath);
     }
     return { file: install.file, args, title, vendorSessionId, tempPaths };
