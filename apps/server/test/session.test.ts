@@ -154,6 +154,48 @@ describe('a session in the host', () => {
       await client.closeSession(info.id);
     }
   });
+
+  test('text sent for nobody waits while Claude itself says the session waits for the user, though no hook told of a dialog', async () => {
+    // Stands in for `claude agents --json`: it prints what the file next to it says.
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'agenthouse-agents-cmd-'));
+    const list = path.join(dir, 'agents.json');
+    const script = path.join(dir, 'agents.mjs');
+    await writeFile(script, `import { readFileSync } from 'node:fs';\nprocess.stdout.write(readFileSync(${JSON.stringify(list)}, 'utf8'));\n`);
+    await writeFile(list, '[]');
+    const info = await client.spawn(spec({ vendor: 'claude', hookToken: 'asked-secret', agentsCommand: { file: process.execPath, args: [script] } }));
+    // The session is in that list as Claude lists its own: by its process.
+    const says = (status: string, waitingFor: string | null = null) => writeFile(list, JSON.stringify([{ pid: info.pid, status, waitingFor }]));
+    await says('idle');
+    const hook = (body: object) => request(client.port, 'POST', '/hook', { headers: { authorization: 'Bearer asked-secret' }, body });
+    const status = () => client.get(info.id)?.status.value;
+    const terminal = watch(info);
+    const screen = () => plain(screenText(terminal.messages));
+    try {
+      await terminal.opened;
+      assert.ok(await waitFor(() => screen().includes('fake-agent ready'), 5000));
+      // As far as its hooks say, it is idle: it has started, and no event told of a dialog.
+      await hook({ hook_event_name: 'SessionStart', source: 'startup', session_id: 'asked-session' });
+      assert.ok(await waitFor(() => status() === 'idle', 2000));
+
+      // A dialog that no hook reported is open: Claude's own list says the session waits.
+      await says('waiting', 'permission prompt');
+      const held = await client.compose(info.id, { text: 'for nobody', verify: true });
+      assert.deepEqual(held, { sent: false, submitted: false, reason: 'awaiting_permission' });
+      await sleep(300);
+      assert.ok(!screen().includes('for nobody'), 'nothing was typed into the dialog');
+      assert.equal(status(), 'idle', 'the hooks say idle as before: what held the text back is the answer of the CLI');
+
+      // Once Claude says it waits no longer, the same text goes.
+      await says('idle');
+      const sent = await client.compose(info.id, { text: 'for nobody', verify: true, enterDelayMs: 50, quietMs: 50 });
+      assert.deepEqual(sent, { sent: true, submitted: true });
+      assert.ok(await waitFor(() => screen().includes('for nobody'), 3000));
+    } finally {
+      terminal.ws.close();
+      await client.closeSession(info.id);
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 // Windows has no such right to give: a file there runs or not by its name.
