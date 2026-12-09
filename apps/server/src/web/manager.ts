@@ -49,6 +49,21 @@ function stillThere(status: CliStatus): boolean {
   return Boolean(install) && [install!.file, ...install!.args].every((part) => existsSync(part));
 }
 
+/**
+ * The command that has Claude Code list its sessions; null when there is no Claude to ask, or one from
+ * before it had the list. It is run every few seconds, so it is the Claude that was found last, however
+ * long ago: looking at the machine again starts both CLIs several times over. The machine is looked at
+ * again when that Claude is gone, and whenever the user does something that needs to know (the
+ * environment check, a launch); with none found, not from here.
+ */
+export async function claudeListCommand(env: Pick<EnvService, 'known' | 'cli'>): Promise<{ file: string; args: string[] } | null> {
+  let status = await env.known('claude');
+  if (status.selected !== null && !stillThere(status)) status = await env.cli('claude', true);
+  const install = status.selected === null || status.chosenError ? undefined : status.installs[status.selected];
+  if (!install || !versionAtLeast(install.version, AGENTS_JSON_SINCE)) return null;
+  return { file: install.file, args: [...install.args, 'agents', '--json'] };
+}
+
 async function resolveCwd(requested: string | undefined, fallback: string): Promise<string> {
   const cwd = path.resolve(requested?.trim() || fallback);
   try {
@@ -132,17 +147,15 @@ export class SessionManager extends EventEmitter {
     }
   }
 
-  /** The installed Claude Code's list of its sessions; null when there is no Claude to ask, or one from before it had the list. */
+  /** The installed Claude Code's list of its sessions; null when there is none to ask. */
   private async askClaude(): Promise<unknown> {
-    const status = await this.options.env.cli('claude');
-    const install = status.selected === null || status.chosenError ? undefined : status.installs[status.selected];
-    if (!install || !versionAtLeast(install.version, AGENTS_JSON_SINCE)) return null;
-    return askSessions({ file: install.file, args: [...install.args, 'agents', '--json'] }, childEnv());
+    const command = await claudeListCommand(this.options.env);
+    return command ? askSessions(command, childEnv()) : null;
   }
 
-  /** Looks for the sessions started outside AgentHouse from now on (someone is there to see them), or stops looking. */
-  watchExternal(on: boolean): void {
-    this.external?.watch(on);
+  /** Looks for the sessions started outside AgentHouse from now on (a page is open), or stops looking. `seen`: a page shows on a screen. */
+  watchExternal(on: boolean, seen = true): void {
+    this.external?.watch(on, seen);
   }
 
   /** Settles once the first look since watching started is done, or the time is up. */

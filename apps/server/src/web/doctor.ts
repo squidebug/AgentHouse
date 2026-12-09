@@ -223,6 +223,8 @@ export class EnvService {
     private readonly searchPath?: string,
     /** The Node that runs this: a script of the user's is started another way on the desktop app's own. */
     private readonly runtime: Runtime = process,
+    /** The time, by which a look at the machine is a minute old: a test has a clock of its own. */
+    private readonly now: () => number = Date.now,
   ) {}
 
   /** Where a CLI, and a node for one that is a script, are looked for. */
@@ -253,6 +255,14 @@ export class EnvService {
 
   async cli(vendor: Vendor, refresh = false, lang: Lang = 'ko'): Promise<CliStatus> {
     return spoken((await this.found(refresh)).facts.clis[vendor], lang);
+  }
+
+  /**
+   * A CLI as it was found last, however long ago, and looked for only when it never was: for what is
+   * asked all the time and has no use for a look of its own at the machine.
+   */
+  async known(vendor: Vendor): Promise<CliStatus> {
+    return spoken((this.cached?.found ?? (await this.found(false))).facts.clis[vendor], 'ko');
   }
 
   /**
@@ -309,7 +319,7 @@ export class EnvService {
   }
 
   private found(refresh: boolean): Promise<Found> {
-    if (!refresh && this.cached && Date.now() - this.cached.at < CACHE_MS) return Promise.resolve(this.cached.found);
+    if (!refresh && this.cached && this.now() - this.cached.at < CACHE_MS) return Promise.resolve(this.cached.found);
     if (this.inflight) return this.inflight;
     this.inflight = this.build().finally(() => {
       this.inflight = null;
@@ -332,7 +342,7 @@ export class EnvService {
       clis: { claude, codex },
     };
     const found = { facts, blocker: claudeHookBlocker() };
-    this.cached = { at: Date.now(), found };
+    this.cached = { at: this.now(), found };
     return found;
   }
 }

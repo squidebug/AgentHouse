@@ -210,9 +210,10 @@ export async function createAgentHouseServer(options: ServerOptions): Promise<Ag
   });
 
   // The sessions started outside AgentHouse are looked for while a page is open, unless the user turned
-  // that off: a choice kept in settings.json, the same for every page.
+  // that off: a choice kept in settings.json, the same for every page. While none of the pages shows on a
+  // screen they are looked for less often: only an announcement waits for the answer then.
   let external = readAppSettings(host.stateDir).external;
-  const watchExternal = () => manager.watchExternal(external && sockets.pages() > 0);
+  const watchExternal = () => manager.watchExternal(external && sockets.pages() > 0, sockets.shown() > 0);
   const sockets = attachSockets(server, { access, manager, conversations, delegations, openTerminal: (sessionId) => host.openTerminal(sessionId), external: () => external, onPages: watchExternal });
   const setExternal = (on: boolean) => {
     writeAppSettings(host.stateDir, { ...readAppSettings(host.stateDir), external: on });

@@ -13,6 +13,11 @@ import { tailRecords } from '../shared/tail';
  * of one of CPU (facts §2.8).
  */
 export const EXTERNAL_EVERY_MS = 10_000;
+/**
+ * How often while no page shows on a screen (a tab behind another, a window put away): such a page
+ * still announces a session that asks, so Claude is asked on, a third as often.
+ */
+export const EXTERNAL_UNSEEN_EVERY_MS = 30_000;
 // One answer missing (the CLI took too long, or is being updated) is no reason to take every card away.
 const MISSES = 3;
 // The end of a transcript: its latest answer is in it, but for a turn that wrote more than this since.
@@ -51,6 +56,8 @@ export interface ExternalOptions {
   /** Claude's config folder; the transcripts are under its projects folder. */
   configDir: string;
   everyMs?: number;
+  /** The same while no page shows on a screen. */
+  unseenEveryMs?: number;
 }
 
 /** A session of the list, as shown, and what was read of its transcript. */
@@ -85,6 +92,8 @@ export class ExternalSessions extends EventEmitter {
   private sessions = new Map<string, Watched>();
   private shown = '[]';
   private timer: NodeJS.Timeout | undefined;
+  /** How often it asks now; null while it does not. */
+  private every: number | null = null;
   private asking: Promise<void> | null = null;
   /** The answer asked for when watching started; a page waits for it before its first list. */
   private first: Promise<void> | null = null;
@@ -108,17 +117,23 @@ export class ExternalSessions extends EventEmitter {
    * Asks from now on, at once and then at every interval, or stops asking.
    * What it knew stays as it was while nobody looks: a page that comes back
    * finds its panes, and the next answer puts right what changed meanwhile.
+   * `seen`: a page shows on a screen. While none does it asks less often, and
+   * at once when one shows again: whoever looks then sees how things are now.
    */
-  watch(on: boolean): void {
-    if (on === Boolean(this.timer)) return;
-    if (!on) {
-      clearInterval(this.timer);
-      this.timer = undefined;
+  watch(on: boolean, seen = true): void {
+    const every = !on ? null : seen ? (this.options.everyMs ?? EXTERNAL_EVERY_MS) : (this.options.unseenEveryMs ?? EXTERNAL_UNSEEN_EVERY_MS);
+    const before = this.every;
+    if (every === before) return;
+    clearInterval(this.timer);
+    this.timer = undefined;
+    this.every = every;
+    if (every === null) {
       this.first = null;
       return;
     }
-    this.first = this.refresh();
-    this.timer = setInterval(() => void this.refresh(), this.options.everyMs ?? EXTERNAL_EVERY_MS);
+    if (before === null) this.first = this.refresh();
+    else if (every < before) void this.refresh();
+    this.timer = setInterval(() => void this.refresh(), every);
     this.timer.unref();
   }
 

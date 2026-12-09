@@ -1,7 +1,7 @@
 // What the web server takes from a request: the bodies of the API, what an
 // address asks for (a sub-agent, a time), and the messages of a terminal socket.
 import { z } from 'zod';
-import type { ChooseCliRequest, ComposeRequest, ExternalRequest, LaunchOptions, LoginRequest, TerminalClientMessage } from '@agenthouse/protocol';
+import type { ChooseCliRequest, ComposeRequest, EventClientMessage, ExternalRequest, LaunchOptions, LoginRequest, TerminalClientMessage } from '@agenthouse/protocol';
 import { AGENT_ID } from '../../claude/agents';
 
 /**
@@ -77,6 +77,9 @@ export function sinceParam(url: URL): number | undefined {
   const value = url.searchParams.get('since');
   return value !== null && /^\d{1,15}$/.test(value) ? Number(value) : undefined;
 }
+
+/** What a page says over its events socket; anything else it sends is dropped. */
+export const EventClient = z.object({ type: z.literal('shown'), on: z.boolean() } satisfies Fields<EventClientMessage>);
 
 // Each message of the protocol as the host may get it: what parses here is passed on, anything else is dropped.
 export const TerminalClient = z.discriminatedUnion('type', [

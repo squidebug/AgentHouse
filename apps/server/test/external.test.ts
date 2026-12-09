@@ -4,15 +4,17 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import type { ConversationServerMessage, LatestWords, SessionInfo } from '@agenthouse/protocol';
+import type { CliStatus, ConversationServerMessage, LatestWords, SessionInfo } from '@agenthouse/protocol';
 import { askSessions, listedActivity, listedSessions, listedStatus } from '../src/claude/sessions';
 import { turnEnded } from '../src/claude/status';
 import { latestRun, projectDir, transcriptFile } from '../src/claude/transcript';
 import { childEnv } from '../src/shared/child-env';
 import { appSettingsFile } from '../src/web/app-settings';
+import { EnvService } from '../src/web/doctor';
 import { ExternalSessions } from '../src/web/external';
+import { claudeListCommand } from '../src/web/manager';
 import { assistant, interrupt, jsonl, noise, prompt, system, text, toolResult, toolUse } from './fixtures/transcript';
-import { eventually, fakeAgentPath, login, openSocket, request, startServer, waitFor, type TestServer } from './helpers';
+import { eventually, fakeAgentPath, installFakeClaude, login, openSocket, request, sleep, startServer, waitFor, type TestServer } from './helpers';
 
 // Transcripts are looked for under Claude's config folder: a temporary one, never ~/.claude.
 const config = mkdtempSync(path.join(os.tmpdir(), 'agenthouse-claude-config-'));
@@ -398,6 +400,106 @@ describe('sessions started outside AgentHouse', () => {
   });
 });
 
+describe('how often Claude is asked for its list, and which Claude', () => {
+  test('while no page shows on a screen it is asked less often, and at once when one shows again', async () => {
+    const state = { asked: 0 };
+    const external = new ExternalSessions({
+      ask: async () => {
+        state.asked += 1;
+        return [];
+      },
+      own: () => [],
+      configDir: config,
+      everyMs: 25,
+      unseenEveryMs: 3_600_000,
+    });
+    after(() => external.close());
+    // A page is open and none shows (a tab that loads behind another).
+    external.watch(true, false);
+    await external.ready(5000);
+    assert.equal(state.asked, 1, 'at once all the same: a page gets its first list');
+    await sleep(250);
+    assert.equal(state.asked, 1, 'and then seldom');
+    external.watch(true, true);
+    assert.equal(state.asked, 2, 'someone looks: asked at once, not at the next turn');
+    assert.ok(await waitFor(() => state.asked >= 5, 5000), 'and at the usual pace from then on');
+    // Out of sight again asks nothing by itself, and the pace is the slow one.
+    external.watch(true, false);
+    await sleep(100);
+    const asked = state.asked;
+    external.watch(true, false);
+    await sleep(250);
+    assert.equal(state.asked, asked);
+    // Stopped and started, it asks at once whether a page shows or not.
+    external.watch(false, false);
+    external.watch(true, false);
+    assert.equal(state.asked, asked + 1);
+  });
+
+  const there = path.join(scratch, 'claude-there');
+  const gone = path.join(scratch, 'claude-gone');
+  const found = (file: string | null, more: Partial<CliStatus> = {}, version: string | null = '2.1.337', args: string[] = []): CliStatus => ({
+    vendor: 'claude',
+    installs: file === null ? [] : [{ file, args, shim: file, version, onPath: true }],
+    selected: file === null ? null : 0,
+    loggedIn: true,
+    chosen: null,
+    ...more,
+  });
+  /** An environment check that says what it is told to, and keeps what it was asked: `known` is what was found last, `look` a new look at the machine. */
+  const check = (known: CliStatus, fresh: CliStatus = known) => {
+    const asked: string[] = [];
+    return {
+      asked,
+      known: async () => (asked.push('known'), known),
+      cli: async (_vendor: string, refresh = false) => (asked.push(refresh ? 'look' : 'cli'), fresh),
+    };
+  };
+
+  test('the Claude that was found last is the one asked, with no other look at the machine', async () => {
+    writeFileSync(there, '');
+    const env = check(found(there));
+    assert.deepEqual(await claudeListCommand(env), { file: there, args: ['agents', '--json'] });
+    assert.deepEqual(env.asked, ['known']);
+    // One that is a script is asked through what runs it.
+    assert.deepEqual(await claudeListCommand(check(found(process.execPath, {}, '2.1.337', [there]))), { file: process.execPath, args: [there, 'agents', '--json'] });
+  });
+
+  test('when that Claude is gone the machine is looked at once more', async () => {
+    writeFileSync(there, '');
+    const moved = check(found(gone), found(there));
+    assert.deepEqual(await claudeListCommand(moved), { file: there, args: ['agents', '--json'] });
+    assert.deepEqual(moved.asked, ['known', 'look']);
+    const script = check(found(process.execPath, {}, '2.1.337', [gone]), found(null));
+    assert.equal(await claudeListCommand(script), null, 'its script is gone, and no other Claude is there');
+    assert.deepEqual(script.asked, ['known', 'look']);
+  });
+
+  test('with none found, one from before it had the list, or a chosen file that cannot run, nothing is asked and nothing looked for', async () => {
+    writeFileSync(there, '');
+    for (const known of [found(null), found(there, {}, '2.1.144'), found(null, { chosen: gone, chosenError: 'gone' })]) {
+      const env = check(known);
+      assert.equal(await claudeListCommand(env), null);
+      assert.deepEqual(env.asked, ['known']);
+    }
+  });
+
+  test('what was found last stays known however old it is; only a look of its own is a minute old at most', async () => {
+    const bin = path.join(scratch, 'known-bin');
+    const shim = installFakeClaude(bin, '2.1.337');
+    let now = 1_000_000;
+    const env = new EnvService(scratch, undefined, undefined, bin, process, () => now);
+    const first = await env.known('claude');
+    assert.equal(first.installs[first.selected ?? -1]?.version, '2.1.337', 'looked for when it never was');
+    // An hour on, the stand-in is gone: known as it was, and a look at the machine says so.
+    rmSync(shim);
+    now += 3_600_000;
+    assert.deepEqual(await env.known('claude'), first);
+    assert.equal((await env.cli('claude')).selected, null, 'an old look is made again');
+    assert.equal((await env.known('claude')).selected, null, 'and what it found is what is known from then on');
+  });
+});
+
 describe('sessions started outside AgentHouse, in the web server', () => {
   let app: TestServer;
   let headers: Record<string, string>;
@@ -443,6 +545,27 @@ describe('sessions started outside AgentHouse, in the web server', () => {
     assert.ok(await waitFor(() => again.messages.some((m) => m.type === 'sessions'), 5000));
     assert.equal(state.asked, 2, 'asked again when a page opens');
     again.ws?.close();
+  });
+
+  test('a page says when it is no longer on a screen, and Claude is asked at once when it shows again', async () => {
+    const events = await openSocket(app.port, '/ws/events', headers);
+    assert.ok(await waitFor(() => events.messages.some((m) => m.type === 'external'), 5000));
+    const asked = state.asked;
+    events.ws?.send(JSON.stringify({ type: 'shown', on: false }));
+    events.ws?.send(JSON.stringify({ type: 'shown', on: true }));
+    assert.ok(await waitFor(() => state.asked === asked + 1, 3000), 'not at the next turn, seconds away');
+    // Said again, or said in a way that is no such message: nothing is asked for it, and the socket stays.
+    for (const said of [JSON.stringify({ type: 'shown', on: true }), JSON.stringify({ type: 'shown', on: 'yes' }), JSON.stringify({ type: 'sessions', sessions: [] }), 'not json']) events.ws?.send(said);
+    await sleep(400);
+    assert.deepEqual([state.asked, events.ws?.readyState], [asked + 1, 1]);
+    // Another page that opens counts as shown until it says otherwise: with one page out of sight and one in, the pace is the usual one.
+    events.ws?.send(JSON.stringify({ type: 'shown', on: false }));
+    await sleep(200);
+    const second = await openSocket(app.port, '/ws/events', headers);
+    assert.ok(await waitFor(() => state.asked === asked + 2, 3000), 'a page in sight again');
+    second.ws?.close();
+    events.ws?.close();
+    assert.ok(await waitFor(() => events.ws?.readyState === 3 && second.ws?.readyState === 3, 2000));
   });
 
   test('its conversation is read like any other', async () => {

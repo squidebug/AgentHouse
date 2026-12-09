@@ -10,7 +10,7 @@ import type { Conversations } from '../conversations';
 import type { Delegations } from '../delegations';
 import type { SessionManager } from '../manager';
 import type { AccessControl } from './access';
-import { agentParam, TerminalClient } from './schemas';
+import { agentParam, EventClient, TerminalClient } from './schemas';
 
 // A browser that falls behind stops being read for; the host's backlog for it
 // then grows and the host resyncs it from a snapshot. The PTY never waits.
@@ -75,13 +75,15 @@ export interface SocketServices {
   openTerminal(sessionId: string): WebSocket;
   /** Whether the sessions started outside AgentHouse are watched (the user's choice): a page is told with its first lists. */
   external(): boolean;
-  /** A page came or went. */
+  /** A page came or went, or one of them shows on a screen now or no longer does. */
   onPages(): void;
 }
 
 export interface Sockets {
   /** How many pages are open. */
   pages(): number;
+  /** How many of them show on a screen, as far as they said: one that said nothing counts. */
+  shown(): number;
   /** Tells every page that has had its first lists. */
   broadcast(message: EventServerMessage): void;
   /** Ends every socket and stops telling the pages of changes. */
@@ -93,6 +95,8 @@ export function attachSockets(server: http.Server, { access, manager, conversati
   // The pages that are open, and those of them that have their first lists and get every change.
   const pages = new Set<WebSocket>();
   const listed = new Set<WebSocket>();
+  // The pages that said they do not show on a screen (a tab behind another, a window put away).
+  const unseen = new Set<WebSocket>();
   const terminals = new Set<WebSocket>();
   const viewers = new Set<WebSocket>();
 
@@ -115,6 +119,19 @@ export function attachSockets(server: http.Server, { access, manager, conversati
     ws.on('close', () => {
       pages.delete(ws);
       listed.delete(ws);
+      unseen.delete(ws);
+      onPages();
+    });
+    ws.on('message', (raw) => {
+      let message;
+      try {
+        message = EventClient.parse(JSON.parse(raw.toString()));
+      } catch {
+        return;
+      }
+      if (message.on !== unseen.has(ws)) return;
+      if (message.on) unseen.delete(ws);
+      else unseen.add(ws);
       onPages();
     });
     onPages();
@@ -202,6 +219,7 @@ export function attachSockets(server: http.Server, { access, manager, conversati
 
   return {
     pages: () => pages.size,
+    shown: () => pages.size - unseen.size,
     broadcast,
     close() {
       delegations.off('change', tellDelegations);

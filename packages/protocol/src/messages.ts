@@ -24,6 +24,15 @@ export type EventServerMessage =
   /** Whether the sessions started outside AgentHouse are watched (the user's choice, kept by the server). */
   | { type: 'external'; on: boolean };
 
+/**
+ * Browser → server on /ws/events: whether the page shows on a screen (its tab is the one in front,
+ * its window is not put away). A page that says nothing is taken to show.
+ */
+export interface EventClientMessage {
+  type: 'shown';
+  on: boolean;
+}
+
 /** PUT /api/external: watch the sessions started outside AgentHouse, or stop. */
 export interface ExternalRequest {
   on: boolean;
