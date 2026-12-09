@@ -1,8 +1,8 @@
 // A session's or a sub-agent's character, as dots: its face, the eyes of its
 // mood, and what the mood adds beside it (drops of sweat at work, the letters
 // of sleep, a mark held up while it waits for the user). It stands next to the status, which says the
-// same in words: so it is for the eye alone. How it moves is in main.tsx's
-// styles, which stand still when the system asks for less motion.
+// same in words: so it is for the eye alone. It moves by the beat of the page
+// (workspace/beat.ts), which stands still when the system asks for less motion.
 import { memo } from 'react';
 import { v } from '../theme/tokens';
 import { drawing, EYE_APART, EYES, INK, SIDE, SWEAT, type Mood } from '../workspace/characters';

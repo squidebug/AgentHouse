@@ -15,6 +15,7 @@ import { StartupCheck } from './components/StartupCheck';
 import { lang, t } from './strings';
 import { theme } from './theme/theme';
 import { cssVars, motion, MOTION_VARS, STILL_VARS, TOKENS } from './theme/tokens';
+import { beatStyles, keepBeat, thisPage } from './workspace/beat';
 
 const globalStyles = {
   ':root, :root.light': cssVars(TOKENS.light),
@@ -25,25 +26,9 @@ const globalStyles = {
   '.ah-grip': { opacity: 0, transition: `opacity ${motion.fast}`, color: 'var(--ah-on-2)' },
   '.ah-row:hover .ah-grip, .ah-phead:hover .ah-grip': { opacity: 0.7 },
   '.xterm .xterm-viewport': { backgroundColor: 'transparent !important' },
-  '@keyframes ah-pulse': { '0%, 100%': { opacity: 1 }, '50%': { opacity: 0.35 } },
-  '.ah-working': { animation: 'ah-pulse 1.6s ease-in-out infinite' },
-  // A character (components/Character.tsx) by its mood: at work it hops, blinks and sweats, at rest it nods
-  // with the letters of sleep rising from it, waiting for the user it jumps. A dot is one unit.
-  '@keyframes ah-ch-hop': { '0%, 49%': { transform: 'translateY(0)' }, '50%, 100%': { transform: 'translateY(-1px)' } },
-  '@keyframes ah-ch-nod': { '0%, 49%': { transform: 'translateY(0)' }, '50%, 100%': { transform: 'translateY(1px)' } },
-  '@keyframes ah-ch-blink': { '0%, 92%, 100%': { opacity: 1 }, '94%, 98%': { opacity: 0 } },
-  '@keyframes ah-ch-zed': { '0%': { opacity: 0, transform: 'translate(0, 1px)' }, '30%': { opacity: 1 }, '100%': { opacity: 0, transform: 'translate(1px, -2px)' } },
-  '@keyframes ah-ch-ask': { '0%, 19%, 40%, 49%, 60%, 100%': { transform: 'translateY(0)' }, '20%, 39%': { transform: 'translateY(-2px)' }, '50%, 59%': { transform: 'translateY(-1px)' } },
-  '@keyframes ah-ch-drop1': { '0%': { opacity: 0, transform: 'translate(2px, -1px)' }, '25%': { opacity: 1 }, '100%': { opacity: 0, transform: 'translate(-1px, 2px)' } },
-  '@keyframes ah-ch-drop2': { '0%': { opacity: 0, transform: 'translate(-2px, -1px)' }, '25%': { opacity: 1 }, '100%': { opacity: 0, transform: 'translate(1px, 2px)' } },
-  '.ah-ch-working .ah-ch-body': { animation: 'ah-ch-hop 0.56s steps(1) infinite' },
-  '.ah-ch-working .ah-ch-drop1': { animation: 'ah-ch-drop1 1.4s linear infinite' },
-  '.ah-ch-working .ah-ch-drop2': { opacity: 0, animation: 'ah-ch-drop2 1.4s linear 0.7s infinite' },
-  '.ah-ch-working .ah-ch-eyes, .ah-ch-asking .ah-ch-eyes': { animation: 'ah-ch-blink 3.4s steps(1) infinite' },
-  '.ah-ch-idle .ah-ch-body': { animation: 'ah-ch-nod 3.2s steps(1) infinite' },
-  '.ah-ch-idle .ah-ch-z1': { animation: 'ah-ch-zed 2.4s linear infinite' },
-  '.ah-ch-idle .ah-ch-z2': { opacity: 0, animation: 'ah-ch-zed 2.4s linear 1.2s infinite' },
-  '.ah-ch-asking .ah-ch-body': { animation: 'ah-ch-ask 1.6s steps(1) infinite' },
+  // What moves by itself on the page (a character by its mood, the mark of something at work) moves by
+  // the beat the page's root says, not by a CSS animation: workspace/beat.ts has the rules and the reason.
+  ...beatStyles(),
   // One whose session ended is still there, faintly.
   '.ah-ch-away': { opacity: 0.5 },
   // Composer parts that slide open sideways when they first appear.
@@ -51,14 +36,13 @@ const globalStyles = {
   '@media (prefers-reduced-motion: reduce)': {
     // Every transition is timed by these.
     html: STILL_VARS,
-    '.ah-working': { animation: 'none' },
-    '.ah-ch *': { animation: 'none !important' },
-    '.ah-ch-idle .ah-ch-z2, .ah-ch-working .ah-ch-drop2': { opacity: 1 },
   },
 } as const;
 
 // The page says which language it is in: a screen reader reads it so, and the browser offers no translation of it.
 document.documentElement.lang = lang;
+// For as long as the page is open: it counts only while the page shows.
+keepBeat(thisPage());
 
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root');
