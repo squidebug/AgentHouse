@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CLAUDE_EFFORTS, CLAUDE_MODEL_ALIASES, VENDOR_NAMES, type CliInstall, type CliModel, type CliStatus, type EnvMessage, type EnvReport, type Vendor } from '@agenthouse/protocol';
+import { CLAUDE_EFFORTS, CLAUDE_MODEL_ALIASES, CLAUDE_PERMISSION_MODES, VENDOR_NAMES, type CliInstall, type CliModel, type CliStatus, type EnvMessage, type EnvReport, type Vendor } from '@agenthouse/protocol';
 import { claudeHookBlocker } from '../claude/settings';
+import { codexPermissionModes } from '../codex/permissions';
 import { STATE_REPORT_SINCE } from '../codex/versions';
 import { hostBuildId } from '../shared/build';
 import type { Runtime } from '../shared/own-node';
@@ -286,6 +287,14 @@ export class EnvService {
     });
     this.listed.set(key, asked);
     return asked;
+  }
+
+  /** The permission modes a new session of the CLI takes: Claude's, or those the Codex that would be launched has. */
+  async permissionModes(vendor: Vendor): Promise<string[]> {
+    if (vendor === 'claude') return [...CLAUDE_PERMISSION_MODES];
+    const status = (await this.found(false)).facts.clis.codex;
+    const install = status.selected === null ? undefined : status.installs[status.selected];
+    return install ? codexPermissionModes(install.version ?? null) : [];
   }
 
   /** Whether the look that `cli` last told of found this CLI as a script that no node here can run: why none of it starts, though it is installed. */

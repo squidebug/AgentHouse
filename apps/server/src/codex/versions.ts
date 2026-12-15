@@ -8,3 +8,7 @@ export const TITLE_THREAD_ID_SINCE = [0, 131, 0];
 export const NO_DAEMON_SINCE = [0, 156, 0];
 /** The state it reports to its terminal (OSC 7501); an older one says nothing, and only that it runs is known. */
 export const STATE_REPORT_SINCE = [0, 163, 0];
+/** `approvals_reviewer`: who an approval goes to, the user or a reviewer Codex runs (`auto_review`, before that `guardian_subagent`). */
+export const APPROVALS_REVIEWER_SINCE = [0, 115, 0];
+/** `--approve-for-me`: its preset Approve for me, approvals that a reviewer of Codex's own decides. */
+export const APPROVE_FOR_ME_SINCE = [0, 147, 0];

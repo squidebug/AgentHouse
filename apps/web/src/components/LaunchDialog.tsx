@@ -15,7 +15,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { CLAUDE_PERMISSION_MODES, type CliModel, type EnvReport, type SessionInfo, type ThemeMode, type Vendor } from '@agenthouse/protocol';
 import { api, RequestError } from '../api/client';
-import { launchChoices, launchedKey, missingLabel } from '../cli-choice';
+import { launchChoices, launchedKey, missingLabel, permissionName } from '../cli-choice';
 import { t } from '../strings';
 import { v } from '../theme/tokens';
 import { CopyCommand } from './CopyCommand';
@@ -75,9 +75,10 @@ export function LaunchDialog({ open, env, folders, mode, onClose, onLaunched }: 
     setEffort('');
   }, [open, env]);
 
-  // What the Codex that would be launched lists for choosing: asked for each time the window opens
-  // (the server asks that Codex once), and kept with the Codex it is of: another one's list is not shown.
-  const [listed, setListed] = useState<{ of: string; models: CliModel[] }>({ of: '', models: [] });
+  // What the Codex that would be launched lists for choosing, and the permission modes its version
+  // has: asked for each time the window opens (the server asks that Codex once), and kept with the
+  // Codex it is of: another one's list is not shown.
+  const [listed, setListed] = useState<{ of: string; models: CliModel[]; modes: string[] }>({ of: '', models: [], modes: [] });
   const codex = launchedKey(env, 'codex');
   useEffect(() => {
     if (!open || !codex) return;
@@ -85,9 +86,9 @@ export function LaunchDialog({ open, env, folders, mode, onClose, onLaunched }: 
     api
       .cliModels('codex')
       .then((answer) => {
-        if (current) setListed({ of: codex, models: answer.models });
+        if (current) setListed({ of: codex, models: answer.models, modes: answer.permissionModes });
       })
-      // Not told: the model is typed, as with a Codex that lists nothing.
+      // Not told: the model is typed, as with a Codex that lists nothing, and no mode is offered.
       .catch(() => {});
     return () => {
       current = false;
@@ -97,6 +98,9 @@ export function LaunchDialog({ open, env, folders, mode, onClose, onLaunched }: 
   const { models, efforts } = launchChoices(vendor, vendor === 'codex' && listed.of === codex ? listed.models : [], model);
   // A level picked for another model is not sent with one that does not take it: the CLI's own stands again.
   const chosenEffort = efforts.includes(effort) ? effort : '';
+  // Claude's modes are not Codex's: one picked for the other CLI is not sent.
+  const modes: readonly string[] = vendor === 'claude' ? CLAUDE_PERMISSION_MODES : listed.of === codex ? listed.modes : [];
+  const chosenMode = modes.includes(permissionMode) ? permissionMode : '';
   const missing = env !== null && !installed(env, vendor);
   const missingCommand = env?.messages.find((m) => m.id === `ENV_${vendor.toUpperCase()}_MISSING` || m.id === 'ENV_NO_CLI')?.command;
 
@@ -111,7 +115,7 @@ export function LaunchDialog({ open, env, folders, mode, onClose, onLaunched }: 
         ...(title.trim() ? { title: title.trim() } : {}),
         ...(model.trim() ? { model: model.trim() } : {}),
         ...(chosenEffort ? { effort: chosenEffort } : {}),
-        ...(vendor === 'claude' && permissionMode ? { permissionMode } : {}),
+        ...(chosenMode ? { permissionMode: chosenMode } : {}),
       });
       try {
         localStorage.setItem(LAST_CWD_KEY, session.cwd);
@@ -197,12 +201,12 @@ export function LaunchDialog({ open, env, folders, mode, onClose, onLaunched }: 
               </MenuItem>
             ))}
           </TextField>
-          {vendor === 'claude' && (
-            <TextField select label={t.permissionMode} value={permissionMode} onChange={(e) => setPermissionMode(e.target.value)} size="small" sx={{ flex: 1 }}>
+          {modes.length > 0 && (
+            <TextField select label={t.permissionMode} value={chosenMode} onChange={(e) => setPermissionMode(e.target.value)} size="small" sx={{ flex: 1 }}>
               <MenuItem value="">{t.default}</MenuItem>
-              {CLAUDE_PERMISSION_MODES.map((m) => (
+              {modes.map((m) => (
                 <MenuItem key={m} value={m}>
-                  {m}
+                  {permissionName(vendor, m)}
                 </MenuItem>
               ))}
             </TextField>

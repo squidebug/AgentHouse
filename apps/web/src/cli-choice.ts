@@ -1,4 +1,18 @@
-import { CLAUDE_EFFORTS, CLAUDE_MODEL_ALIASES, CODEX_EFFORTS, VENDOR_NAMES, type CliModel, type CliStatus, type EnvMessage, type EnvReport, type Vendor } from '@agenthouse/protocol';
+import {
+  CLAUDE_EFFORTS,
+  CLAUDE_MODEL_ALIASES,
+  CODEX_EFFORTS,
+  CODEX_PERMISSION_MODES,
+  CODEX_PERMISSION_NAMES,
+  VENDOR_NAMES,
+  type CliModel,
+  type CliStatus,
+  type CodexPermissionMode,
+  type EnvMessage,
+  type EnvReport,
+  type SessionVendor,
+  type Vendor,
+} from '@agenthouse/protocol';
 import { t } from './strings';
 
 /**
@@ -17,6 +31,11 @@ export function launchChoices(vendor: Vendor, listed: readonly CliModel[], model
   // One that takes no level at all says nothing of the levels the others share.
   const leveled = listed.filter((one) => one.efforts.length);
   return { models, efforts: leveled.length ? leveled[0]!.efforts.filter((level) => leveled.every((one) => one.efforts.includes(level))) : [] };
+}
+
+/** How the page names a permission mode: Codex's as Codex names its presets, Claude's as they are. */
+export function permissionName(vendor: SessionVendor, mode: string): string {
+  return vendor === 'codex' && (CODEX_PERMISSION_MODES as readonly string[]).includes(mode) ? CODEX_PERMISSION_NAMES[mode as CodexPermissionMode] : mode;
 }
 
 /** The Codex a launch would run, as the environment check found it: what it lists is asked for again when this is another. */

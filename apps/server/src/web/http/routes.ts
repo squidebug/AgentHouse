@@ -222,10 +222,11 @@ export function apiRoutes({ env, manager, conversations, delegations, changes, s
       if (vendor !== 'claude' && vendor !== 'codex') throw new HttpError(404, NOT_FOUND);
       return env.choose(vendor, (await body(ChooseCliBody, 8192)).path, lang);
     }),
-    // What a new session of a CLI can be given: its models, each with the effort levels it takes.
+    // What a new session of a CLI can be given: its models, each with the effort levels it takes, and its permission modes.
     route('GET', '/api/cli/:vendor/models', async ({ params: { vendor } }): Promise<CliModels> => {
       if (vendor !== 'claude' && vendor !== 'codex') throw new HttpError(404, NOT_FOUND);
-      return { models: await env.models(vendor) };
+      const [models, permissionModes] = await Promise.all([env.models(vendor), env.permissionModes(vendor)]);
+      return { models, permissionModes };
     }),
     // Watching the sessions started outside AgentHouse, on or off: the same for every page.
     route('PUT', '/api/external', async ({ body }) => {

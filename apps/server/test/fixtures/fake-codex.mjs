@@ -76,6 +76,22 @@ for (let i = 0; i < args.length - 1; i += 1) {
   const at = args[i + 1].indexOf('=');
   if (at > 0) overrides.set(args[i + 1].slice(0, at), args[i + 1].slice(at + 1));
 }
+// The permissions it runs with, as Codex takes them from its options: `--approve-for-me` is a
+// preset of three settings (since 0.147.0, and not with `-s`, as Codex's own parser has it).
+const autoReview = args.includes('--approve-for-me');
+if (autoReview && !atLeast([0, 147, 0])) {
+  console.error("error: unexpected argument '--approve-for-me' found");
+  process.exit(2);
+}
+if (autoReview && args.includes('-s')) {
+  console.error("error: the argument '--approve-for-me' cannot be used with '--sandbox <SANDBOX_MODE>'");
+  process.exit(2);
+}
+const permissions = {
+  approval_policy: autoReview ? 'on-request' : (option('-a') ?? 'on-request'),
+  approvals_reviewer: autoReview ? 'auto_review' : (overrides.get('approvals_reviewer') ?? 'user').replace(/"/g, ''),
+  sandbox_policy: { type: autoReview ? 'workspace-write' : (option('-s') ?? 'read-only') },
+};
 const model = option('-m') ?? 'gpt-fake';
 const effort = (overrides.get('model_reasoning_effort') ?? '"medium"').replace(/"/g, '');
 const titled = overrides.get('tui.terminal_title') === "['thread-id']";
@@ -202,7 +218,7 @@ async function turn(prompt) {
   working = true;
   ended = false;
   event('task_started', { turn_id: id, root_turn_id: id, started_at: Math.floor(started / 1000), model_context_window: WINDOW, collaboration_mode_kind: 'default' });
-  write('turn_context', { turn_id: id, cwd: process.cwd(), approval_policy: 'on-request', model, effort, sandbox_policy: { type: 'read-only' } });
+  write('turn_context', { turn_id: id, cwd: process.cwd(), ...permissions, model, effort });
   if (!settingsTold) {
     settingsTold = true;
     event('thread_settings_applied', { thread_id: thread, thread_settings: { model, reasoning_effort: effort, cwd: process.cwd() } });
@@ -289,10 +305,11 @@ function leave() {
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
 process.stdin.setEncoding('utf8');
 out('\x1b[?2004h');
-out('fake-codex ready\r\n');
-// A line each, short enough that no terminal breaks it.
+// What it was started with, a line each, short enough that no terminal breaks it. Only then does
+// it say that it is ready: a test that waits for that word has the whole report to read.
 args.forEach((arg, i) => out(`REPORT arg${i}=${arg}\r\n`));
 if (resumed) out(`REPORT file=${file ? 'found' : 'none'}\r\n`);
+out('fake-codex ready\r\n');
 
 // What is in the input line, and when the last key of a paste came: until it shows, and for a
 // moment after its last key, an Enter is a line of it (Codex: 60 ms and 120 ms on Windows). The

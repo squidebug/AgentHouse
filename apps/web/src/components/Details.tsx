@@ -1,5 +1,6 @@
 import { Box, Typography } from '@mui/material';
 import { isAsking, type AgentInfo, type BackgroundTask, type ScheduledPrompt, type SessionInfo, type SessionStatus } from '@agenthouse/protocol';
+import { permissionName } from '../cli-choice';
 import { t } from '../strings';
 import { v } from '../theme/tokens';
 import { elapsedMs } from '../workspace/agents';
@@ -164,7 +165,7 @@ export function sessionDetails(session: SessionInfo): Detail[] {
     const size = telemetry.contextWindow ? ` / ${compact(telemetry.contextWindow)}` : '';
     list.push({ k: t.context, v: `${Math.round(telemetry.contextPct)}%${size}` });
   }
-  if (session.permissionMode) list.push({ k: t.permissionMode, v: session.permissionMode });
+  if (session.permissionMode) list.push({ k: t.permissionMode, v: permissionName(session.vendor, session.permissionMode) });
   if (telemetry.costUsd) list.push({ k: t.cost, v: `$${telemetry.costUsd.toFixed(2)}` });
   // A session only watched has no terminal here to have a size.
   if (!session.external) list.push({ k: t.size, v: `${session.cols}×${session.rows}` });

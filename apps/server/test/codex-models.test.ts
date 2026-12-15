@@ -88,7 +88,7 @@ test('a Codex that has no list of its models gives none: the model is typed, and
   const app = await startServer({ cliPath: folder });
   try {
     const headers = { authorization: await login(app), origin: `http://127.0.0.1:${app.port}` };
-    assert.deepEqual((await request(app.port, 'GET', '/api/cli/codex/models', { headers })).json, { models: [] });
+    assert.deepEqual((await request(app.port, 'GET', '/api/cli/codex/models', { headers })).json, { models: [], permissionModes: ['ask-for-approval', 'approve-for-me', 'read-only'] }, "its permission modes are its version's all the same");
     const refused = await request(app.port, 'POST', '/api/sessions', { headers, body: { vendor: 'codex', effort: 'ultra' } });
     assert.deepEqual([refused.status, (refused.json as { code?: string }).code], [400, 'INVALID_OPTION'], 'a level it does not list is refused before anything runs');
   } finally {
@@ -101,7 +101,7 @@ test('without a Codex nothing is asked, and nothing is listed', async () => {
   const app = await startServer();
   try {
     const headers = { authorization: await login(app), origin: `http://127.0.0.1:${app.port}` };
-    assert.deepEqual((await request(app.port, 'GET', '/api/cli/codex/models', { headers })).json, { models: [] });
+    assert.deepEqual((await request(app.port, 'GET', '/api/cli/codex/models', { headers })).json, { models: [], permissionModes: [] });
     assert.equal((await request(app.port, 'GET', '/api/cli/codex/models', {})).status, 401, 'and only a page that is logged in is told');
   } finally {
     await app.close();

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { CLAUDE_MODEL_ALIASES, type CliModels, type ComposeResult, type ConversationEntry, type ConversationServerMessage, type ConversationTurn, type DelegationInfo, type EntryDetail, type EnvReport, type LatestWords, type MemoryFile, type SessionInfo, type SkillInfo, type TextFile } from '@agenthouse/protocol';
+import { CLAUDE_MODEL_ALIASES, CLAUDE_PERMISSION_MODES, type CliModels, type ComposeResult, type ConversationEntry, type ConversationServerMessage, type ConversationTurn, type DelegationInfo, type EntryDetail, type EnvReport, type LatestWords, type MemoryFile, type SessionInfo, type SkillInfo, type TextFile } from '@agenthouse/protocol';
 import { isThreadId } from '../src/codex/rollout';
 import { eventually, installFakeCodex, login, openSocket, plain, request, screenText, sleep, startServer, waitFor, type Socket, type TestServer } from './helpers';
 
@@ -104,13 +104,15 @@ describe('a Codex session', () => {
   test('the models a new session can be given are the ones this Codex lists, and a level it lists is taken', async () => {
     assert.deepEqual(
       (await models('codex')).json,
-      { models: [{ id: 'gpt-fake', efforts: ['low', 'medium', 'high'] }, { id: 'gpt-fake-large', efforts: ['low', 'medium', 'high', 'ultra'] }] },
-      'in the order it lists them, without the one it hides',
+      {
+        models: [{ id: 'gpt-fake', efforts: ['low', 'medium', 'high'] }, { id: 'gpt-fake-large', efforts: ['low', 'medium', 'high', 'ultra'] }],
+        permissionModes: ['ask-for-approval', 'approve-for-me', 'read-only'],
+      },
+      'in the order it lists them, without the one it hides; and the presets of its /permissions that ask for something',
     );
-    assert.deepEqual(
-      ((await models('claude')).json as CliModels).models.map((one) => one.id),
-      [...CLAUDE_MODEL_ALIASES],
-    );
+    const claude = (await models('claude')).json as CliModels;
+    assert.deepEqual(claude.models.map((one) => one.id), [...CLAUDE_MODEL_ALIASES]);
+    assert.deepEqual(claude.permissionModes, [...CLAUDE_PERMISSION_MODES]);
     assert.equal((await models('gemini')).status, 404);
 
     // A level no Codex was known to take until this one listed it.
@@ -317,8 +319,30 @@ describe('a Codex session', () => {
     term.close();
   });
 
+  test('a permission mode is a preset of Codex, given as its own options; one of Claude\'s is refused', async () => {
+    /** The options the session's Codex was started with, after the ones every launch gives. */
+    const launched = async (mode: string) => {
+      const created = await create({ title: mode, permissionMode: mode });
+      assert.equal(created.permissionMode, mode);
+      const term = await terminal(created.id);
+      assert.ok(await term.shows('fake-codex ready'));
+      const all = [...term.shown().matchAll(/REPORT arg\d+=(.*)/g)].map((m) => m[1]!.trim());
+      term.close();
+      await request(app.port, 'DELETE', `/api/sessions/${created.id}`, { headers });
+      const title = "tui.terminal_title=['thread-id']";
+      return all.filter((arg, i) => arg !== '--no-daemon' && arg !== title && !(arg === '-c' && all[i + 1] === title));
+    };
+    assert.deepEqual(await launched('ask-for-approval'), ['-s', 'workspace-write', '-a', 'on-request', '-c', 'approvals_reviewer="user"'], 'the user approves, whatever reviewer their settings name');
+    assert.deepEqual(await launched('read-only'), ['-s', 'read-only', '-a', 'on-request', '-c', 'approvals_reviewer="user"']);
+    assert.deepEqual(await launched('approve-for-me'), ['--approve-for-me'], 'its own flag, which takes no sandbox besides');
+    for (const mode of ['plan', 'full-access']) {
+      const refused = await request(app.port, 'POST', '/api/sessions', { headers, body: { vendor: 'codex', permissionMode: mode } });
+      assert.deepEqual([refused.status, (refused.json as { code?: string }).code], [400, 'INVALID_OPTION'], mode);
+    }
+  });
+
   test('ended, it starts again where its conversation stopped', async () => {
-    const created = await create({ title: 'again', model: 'gpt-6.1-sol', effort: 'low' });
+    const created = await create({ title: 'again', model: 'gpt-6.1-sol', effort: 'low', permissionMode: 'read-only' });
     await idle(created.id);
     const resume = (id: string) => request(app.port, 'POST', `/api/sessions/${id}/resume`, { headers, body: {} });
     const end = (id: string) => request(app.port, 'POST', `/api/sessions/${id}/end`, { headers });
@@ -333,14 +357,15 @@ describe('a Codex session', () => {
     assert.equal(resumed.status, 201);
     const again = resumed.json as SessionInfo;
     assert.deepEqual(
-      [again.id, again.title, again.model, again.effort, again.vendorSessionId, again.state],
-      [created.id, 'again', 'gpt-6.1-sol', 'low', transcript.vendorSessionId, 'running'],
+      [again.id, again.title, again.model, again.effort, again.permissionMode, again.vendorSessionId, again.state],
+      [created.id, 'again', 'gpt-6.1-sol', 'low', 'read-only', transcript.vendorSessionId, 'running'],
       'the same session with what it was launched with, on the conversation it had',
     );
     const term = await terminal(created.id);
     assert.ok(await term.shows('REPORT file=found'), 'Codex took the conversation up');
     assert.match(term.shown(), /REPORT arg0=resume/);
     assert.ok(term.shown().includes(`REPORT arg1=${transcript.vendorSessionId}`));
+    assert.match(term.shown(), /REPORT arg\d+=-s\s+REPORT arg\d+=read-only/, 'in the mode it had');
     const back = await until(created.id, (s) => s.status.value === 'idle' && s.transcripts.length === 1);
     assert.equal(back?.transcripts[0]?.path, transcript.path, 'its file is the one it had');
 
@@ -507,6 +532,19 @@ describe('a Codex from before it told its terminal anything', () => {
       const after = await until(created.id, (s) => s.transcripts.length === 1 && s.telemetry.model !== null, at);
       assert.deepEqual([after?.status.value, after?.telemetry.model, after?.telemetry.contextPct], ['unobserved', 'gpt-fake', 1], 'the file says what it runs with; nothing says what it is doing');
       assert.deepEqual(answers(after!.transcripts[0]!.path), ['fake answer: hello there']);
+      term.close();
+    });
+  });
+
+  test('one from before Approve for me is not offered it, and is not launched with it', async () => {
+    await withCodex('0.140.0', async (at) => {
+      assert.deepEqual(((await models('codex', at)).json as CliModels).permissionModes, ['ask-for-approval', 'read-only']);
+      const refused = await request(at.port, 'POST', '/api/sessions', { headers: at.headers, body: { vendor: 'codex', permissionMode: 'approve-for-me' } });
+      assert.deepEqual([refused.status, (refused.json as { code?: string }).code], [400, 'INVALID_OPTION']);
+      const created = await create({ permissionMode: 'ask-for-approval' }, at);
+      const term = await terminal(created.id, at);
+      assert.ok(await term.shows('fake-codex ready'));
+      assert.match(term.shown(), /REPORT arg\d+=approvals_reviewer="user"/, 'it has the reviewer, since 0.115.0');
       term.close();
     });
   });

@@ -10,6 +10,14 @@ export type ThemeMode = 'light' | 'dark';
 export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export const CODEX_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const;
 export const CLAUDE_PERMISSION_MODES = ['plan', 'acceptEdits', 'auto', 'manual'] as const;
+/**
+ * Codex's own permission presets (its `/permissions`), in its order, but Full Access: that one asks
+ * for nothing, as the two of Claude's modes left out above skip its checks.
+ */
+export const CODEX_PERMISSION_MODES = ['ask-for-approval', 'approve-for-me', 'read-only'] as const;
+export type CodexPermissionMode = (typeof CODEX_PERMISSION_MODES)[number];
+/** What Codex calls each preset, which is how the page names it. */
+export const CODEX_PERMISSION_NAMES: Record<CodexPermissionMode, string> = { 'ask-for-approval': 'Ask for approval', 'approve-for-me': 'Approve for me', 'read-only': 'Read Only' };
 export const CLAUDE_MODEL_ALIASES = ['fable', 'opus', 'sonnet', 'haiku'] as const;
 
 export interface LaunchOptions {
@@ -349,9 +357,11 @@ export interface CliModel {
   efforts: string[];
 }
 
-/** GET /api/cli/:vendor/models: what a new session of that CLI can be given. None: nothing is known, and the model is typed. */
+/** GET /api/cli/:vendor/models: what a new session of that CLI can be given. No model: nothing is known, and the model is typed. */
 export interface CliModels {
   models: CliModel[];
+  /** The permission modes it takes, as a launch names them: Codex's are those its version has. */
+  permissionModes: string[];
 }
 
 /** PUT /api/cli/:vendor: the executable to run for this CLI, or null for the one the user's shell runs. */

@@ -15,6 +15,7 @@ import { STATUS_EVENTS } from '../../claude/status';
 import { gitBashPath, httpHookBlocker, userStatusLine } from '../../claude/settings';
 import { HTTP_HOOKS_SINCE } from '../../claude/versions';
 import { isThreadId } from '../../codex/rollout';
+import { codexPermissionArgs, codexPermissionModes } from '../../codex/permissions';
 import { NO_DAEMON_SINCE, TITLE_THREAD_ID_SINCE } from '../../codex/versions';
 import { ownNode, type Runtime } from '../../shared/own-node';
 import { versionAtLeast } from '../../shared/version';
@@ -311,6 +312,8 @@ export async function buildLaunch(
     if (chosenModel) args.push('-m', chosenModel);
     const effort = pick(opts.effort, [...CODEX_EFFORTS, ...efforts.filter((level) => EFFORT_LEVEL.test(level))], EFFORT);
     if (effort) args.push('-c', `model_reasoning_effort="${effort}"`);
+    const mode = pick(opts.permissionMode, codexPermissionModes(install.version ?? null), words('권한 모드', 'permission mode'));
+    if (mode) args.push(...codexPermissionArgs(mode, install.version ?? null));
     // Its title is to name the conversation it is in, which is how that conversation's file is found
     // (codex/status.ts). For this session only: AgentHouse shows no terminal's title, and the title the
     // user chose in Codex's settings is what their own terminals go on showing.
