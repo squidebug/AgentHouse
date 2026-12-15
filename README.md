@@ -74,7 +74,7 @@ pnpm desktop        # opens the desktop app instead of the browser (Windows)
 pnpm desktop:pack   # packs it into a folder that runs without Node.js: apps/desktop/out
 ```
 
-For Windows only: built and checked on Windows 11. macOS and Linux are not supported. A Codex CLI session shows its status and conversation, takes messages and delegated work, and can be resumed as well (checked with Codex CLI 0.174.0 on Windows, signed in with an API key); plan usage is shown for Claude Code only.
+For Windows only: built and checked on Windows 11. macOS and Linux are not supported. A Codex CLI session shows its status, conversation and sub-agents, takes messages and delegated work, can be resumed, and starts in a mode of Codex's own `/permissions`; its AGENTS.md files and skills open under Skills and Memory (checked with Codex CLI 0.174.0 on Windows, signed in with an API key). Plan usage is shown for Claude Code only.
 
 The screenshots show the made-up sessions of the UI check, with the page in Korean (English is a button in the top bar). The sessions named `ui-…` or `Fake` run a stand-in agent used for testing.
 

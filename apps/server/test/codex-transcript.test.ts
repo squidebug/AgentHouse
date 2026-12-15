@@ -4,16 +4,26 @@ import type { ConversationEntry } from '@agenthouse/protocol';
 import { latestWords } from '../src/claude/transcript';
 import { codexAnswerText, CodexConversationBuilder, codexEntryDetail } from '../src/codex/transcript';
 import {
+  activityEvent,
+  activityItem,
+  agentCall,
   agentMessage,
+  agentMessageLine,
+  agentNotice,
   commandExecution,
   event,
   item,
+  numbered,
   responseItem,
   sessionMeta,
   settingsApplied,
+  subagentMeta,
   taskComplete,
   taskStarted,
+  teammateMeta,
+  THREAD,
   THREAD_BEGAN,
+  threadAt,
   tokenCount,
   tokens,
   turnAborted,
@@ -131,16 +141,17 @@ describe('conversation from a Codex conversation file', () => {
     ]);
     const builder = build(lines);
     const { entries } = builder.snapshot();
-    assert.deepEqual(kinds(entries), ['prompt', 'thinking', 'text', 'tool', 'tool', 'tool', 'tool', 'tool'], 'an item of a kind it does not know is left out');
+    assert.deepEqual(kinds(entries), ['prompt', 'thinking', 'text', 'tool', 'tool', 'tool', 'agent', 'tool'], 'an item of a kind it does not know is left out');
     assert.equal(entries[1]?.kind === 'thinking' && entries[1].chars, 'Thinking about it.'.length + 'Longer thought.'.length);
     const tools = entries.filter((e) => e.kind === 'tool').map((e) => e.kind === 'tool' && [e.name, e.summary, e.state]);
     assert.deepEqual(tools, [
       ['patch', 'src/a.ts, b.txt, /elsewhere/c.txt', 'done'],
       ['docs.search', 'paste burst', 'error'],
       ['web_search', 'osc 7501', 'done'],
-      ['spawn_agent', 'Review the change …', 'running'],
       ['lookup', 'x', 'done'],
     ]);
+    const agent = entries.find((e) => e.kind === 'agent');
+    assert.deepEqual(agent?.kind === 'agent' && [agent.agentType, agent.description, agent.state, agent.agentId], ['agent', 'Review the change …', 'running', null], 'a sub-agent the call names none of');
 
     // Opened, each shows what its line holds.
     const lineOf = (id: string) => lines.find((l) => (l.payload.item as { id?: string } | undefined)?.id === id);
@@ -169,6 +180,106 @@ describe('conversation from a Codex conversation file', () => {
     // A command Codex could make nothing of is the line its shell was given.
     const raw = { type: 'CommandExecution', id: 'exec-2', command: ['powershell.exe', '-Command', 'Get-ChildItem'], status: 'completed' };
     assert.deepEqual(codexEntryDetail(entry!, [item(T, 't1', raw)]).input, { command: 'Get-ChildItem' });
+  });
+
+  test('a sub-agent it started is a block linked to its conversation, in the state the calls since say', () => {
+    const ada = { thread: threadAt(T, 1), nickname: 'Ada', role: 'explorer' };
+    const bo = { thread: threadAt(T, 2), nickname: 'Bo' };
+    const spawnAda = item(T + 10, 't1', agentCall('call-1', 'spawn_agent', THREAD, [ada], { [ada.thread]: 'pending_init' }, { prompt: 'Look around\nand report.', model: 'gpt-6.2-sol', reasoning_effort: 'low' }));
+    const lines = turn(T, 't1', 'Ask them', [
+      spawnAda,
+      item(T + 20, 't1', agentCall('call-2', 'spawn_agent', THREAD, [bo], { [bo.thread]: 'running' }, { prompt: 'Do the work.' })),
+      // One that could not be started names no thread.
+      item(T + 30, 't1', { ...agentCall('call-3', 'spawn_agent', THREAD, [], {}, { prompt: 'Too many.' }), status: 'failed' }),
+      item(T + 40, 't1', agentCall('call-4', 'wait', THREAD, [ada], { [ada.thread]: { completed: 'Looked.' } })),
+    ]);
+    const builder = build(lines);
+    const blocks = () => builder.snapshot().entries.filter((e) => e.kind === 'agent').map((e) => e.kind === 'agent' && [e.agentType, e.description, e.state, e.agentId]);
+    assert.deepEqual(blocks(), [
+      ['Ada [explorer]', 'Look around …', 'done', ada.thread],
+      ['Bo', 'Do the work.', 'running', bo.thread],
+      ['agent', 'Too many.', 'error', null],
+    ]);
+    const wait = builder.snapshot().entries.find((e) => e.kind === 'tool');
+    assert.deepEqual(wait?.kind === 'tool' && [wait.name, wait.state], ['wait', 'done'], 'the other calls are tools');
+    const ada0 = builder.snapshot().entries.find((e) => e.kind === 'agent')!;
+    assert.deepEqual(builder.detail(ada0, [spawnAda]), { input: 'Look around\nand report.', truncated: false }, 'opened, what it was asked');
+
+    // Closed once it was done, it stays done; the notice of an end comes between turns as well.
+    build([item(T + 50, 't1', agentCall('call-5', 'close_agent', THREAD, [ada], { [ada.thread]: 'shutdown' })), agentNotice(T + 60, bo.thread, { errored: 'boom' }), taskComplete(T + 70, 't1', 70, 'Asked.'), agentNotice(T + 900, 'someone-else', { completed: null })], builder);
+    assert.deepEqual(blocks().map((block) => block && block[2]), ['done', 'error', 'error']);
+    assert.equal(builder.snapshot().turns[0]?.endedAt, T + 70, 'a notice after the turn is no part of it');
+  });
+
+  test("a sub-agent's own conversation leaves out the copy of its starter's it was given", () => {
+    const meta = subagentMeta(T, threadAt(T, 3), THREAD, { nickname: 'Bo' }, 3);
+    const lines = numbered([meta, item(T + 1, 't0', userMessage('copied', 'What the starter was asked')), item(T + 2, 't0', agentMessage('copied-answer', 'What the starter said')), ...turn(T + 10, 't1', 'Do the work.', [item(T + 20, 't1', agentMessage('a1', 'Done.'))])]);
+    const { entries } = build(lines).snapshot();
+    assert.deepEqual(entries.map((e) => (e.kind === 'prompt' || e.kind === 'text' ? e.text : e.kind)), ['Do the work.', 'Done.']);
+  });
+
+  test("one of Codex's second kind is a block named by its task; its report is an entry of its own, which the block opens to", () => {
+    const scout = threadAt(T, 4);
+    const quick = threadAt(T, 5);
+    const started = item(T + 10, 't1', activityItem('call-a', 'started', scout, '/root/scout'));
+    const report = agentMessageLine(T + 40, 'FINAL_ANSWER', '/root/scout', '/root', 'Looked around.');
+    const failed = agentMessageLine(T + 50, 'FINAL_ANSWER', '/root/quick', '/root', 'Agent errored: boom\n\nSay so.');
+    const lines = turn(T, 't1', 'Start a team', [
+      started,
+      // As a thread written the older way has it: an event of its own.
+      activityEvent(T + 20, 'started', quick, '/root/quick'),
+      item(T + 30, 't1', activityItem('done-a', 'completed', scout, '/root/scout')),
+      report,
+      failed,
+      item(T + 60, 't1', agentMessage('a1', 'One looked, one failed.')),
+      taskComplete(T + 70, 't1', 70, 'One looked, one failed.'),
+    ]);
+    const builder = build(lines);
+    const { entries, turns } = builder.snapshot();
+    assert.deepEqual(kinds(entries), ['prompt', 'agent', 'agent', 'task', 'task', 'text']);
+    assert.deepEqual(
+      entries.filter((e) => e.kind === 'agent' || e.kind === 'task').map((e) => (e.kind === 'agent' || e.kind === 'task') && [e.kind, e.description, e.state, e.agentId]),
+      [
+        ['agent', 'scout', 'done', scout],
+        ['agent', 'quick', 'error', quick],
+        ['task', 'scout', 'done', scout],
+        ['task', 'quick', 'error', quick],
+      ],
+    );
+    assert.equal(turns.length, 1, 'a report is part of the turn it came in');
+    // Opened: what it was started as, and its report; the report alone.
+    const block = entries.find((e) => e.kind === 'agent')!;
+    assert.deepEqual(builder.sources.get(block.id)?.lines.length, 2, 'its start and its report');
+    assert.deepEqual(builder.detail(block, [started, report]), { input: { agent: '/root/scout', model: 'gpt-6.2-sol', reasoning_effort: 'low' }, text: 'Looked around.', truncated: false });
+    assert.deepEqual(builder.detail(entries.filter((e) => e.kind === 'task')[1]!, [failed]), { text: 'Agent errored: boom\n\nSay so.', truncated: false });
+
+    // A report after the turn is no part of its time.
+    build([agentMessageLine(T + 900, 'FINAL_ANSWER', '/root/late', '/root', 'Late.')], builder);
+    assert.equal(builder.snapshot().turns[0]?.endedAt, T + 70);
+  });
+
+  test("a message from another agent is a prompt from it where its words are plain; a sealed one, or one to another agent, shows nothing", () => {
+    const own = threadAt(T, 6);
+    const lines = numbered([
+      teammateMeta(T, own, THREAD, 'Hypatia', '/root/scout/deeper', 4),
+      sessionMeta(T, CWD, { id: THREAD }),
+      item(T + 1, 't0', userMessage('copied', 'What the starter was asked')),
+      turnAborted(T + 2, 't0', 0),
+      taskStarted(T + 10, 't1'),
+      agentMessageLine(T + 11, 'NEW_TASK', '/root/scout', '/root/scout/deeper', null),
+      agentMessageLine(T + 12, 'MESSAGE', '/root/scout', '/root/scout/deeper', 'Also look at the tests.'),
+      agentMessageLine(T + 13, 'MESSAGE', '/root/scout', '/root/someone', 'Not for it.'),
+      item(T + 20, 't1', agentMessage('a1', 'Looked deeper.')),
+      taskComplete(T + 30, 't1', 20, 'Looked deeper.'),
+    ]);
+    const builder = build(lines);
+    const { entries, turns } = builder.snapshot();
+    assert.deepEqual(
+      entries.map((e) => (e.kind === 'prompt' ? [e.from, e.text] : [e.kind])),
+      [['/root/scout', 'Also look at the tests.'], ['text']],
+    );
+    assert.deepEqual([turns.length, turns[0]?.interrupted], [1, false], 'the copy and its turn cut short are not its own');
+    assert.deepEqual(builder.detail(entries[0]!, [lines[6]]), { text: 'Also look at the tests.', truncated: false });
   });
 
   test('a prompt with pictures, a long one, and a turn whose start the file does not have', () => {

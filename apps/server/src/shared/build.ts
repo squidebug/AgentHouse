@@ -15,6 +15,7 @@ export const HOST_SOURCES = [
   'claude/json.ts',
   'claude/sessions.ts',
   'codex/status.ts',
+  'codex/agents.ts',
   'codex/rollout.ts',
   'codex/versions.ts',
   '../../../packages/protocol/src',

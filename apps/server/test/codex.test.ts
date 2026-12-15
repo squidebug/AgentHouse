@@ -413,6 +413,124 @@ describe('a Codex session', () => {
     term.close();
   });
 
+  test('its sub-agents are listed as Codex names them, under the one that started each, with the conversation each keeps', async () => {
+    const created = await create({ title: 'agents', model: 'gpt-6.1-sol', effort: 'low' });
+    await idle(created.id);
+    const since = Date.now();
+    await compose(created.id, 'agents please');
+    const working = await until(created.id, (s) => s.agents.length === 3 && s.agents.some((a) => a.state === 'running'));
+    assert.ok(working, 'seen at work');
+    const done = await until(created.id, (s) => s.status.value === 'idle' && s.status.at > since && s.agents.length === 3 && s.agents.every((a) => a.state === 'stopped'));
+    assert.ok(done, 'done, all of them');
+    const [ada, bo] = done.agents;
+    assert.deepEqual(
+      done.agents.map((a) => [a.agentType, a.description, a.parentId, a.model, a.tokens]),
+      [
+        ['Ada [explorer]', 'look around', null, 'gpt-6.1-sol', 9030],
+        ['Bo [worker]', 'do the work', null, 'gpt-6.1-sol', 9030],
+        ['Cy [explorer]', 'look closer', ada!.id, 'gpt-6.1-sol', 9030],
+      ],
+      'the third was started by the first',
+    );
+    for (const agent of done.agents) assert.ok(agent.transcriptPath?.endsWith(`-${agent.id}.jsonl`) && agent.endedAt !== null && agent.endedAt >= agent.startedAt, agent.agentType);
+
+    // The session's conversation has a block for each it started, linked to it.
+    const socket = await conversation(created.id);
+    assert.ok(await waitFor(() => follow(socket.messages).turns[0]?.durationMs != null, 5000));
+    const blocks = follow(socket.messages).entries.filter((e) => e.kind === 'agent');
+    assert.deepEqual(blocks.map((e) => e.kind === 'agent' && [e.agentType, e.state, e.agentId]), [['Ada [explorer]', 'done', ada!.id], ['Bo [worker]', 'done', bo!.id]]);
+    socket.ws?.close();
+
+    // A sub-agent's own: the first has the one it started in it; the second, given the session's
+    // conversation as it started, shows only its own.
+    const own = async (agent: string) => {
+      const view = await openSocket(app.port, `/ws/conversation?id=${created.id}&agent=${agent}`, headers);
+      assert.equal(view.status, 101);
+      await waitFor(() => follow(view.messages).entries.some((e) => e.kind === 'text'), 5000);
+      view.ws?.close();
+      return kinds(follow(view.messages).entries);
+    };
+    assert.deepEqual(await own(ada!.id), ['prompt', 'agent', 'tool', 'text']);
+    assert.deepEqual(await own(bo!.id), ['prompt', 'text']);
+  });
+
+  test("those of Codex's second kind are named by the task each was given, with the nickname their own file has, and report back", async () => {
+    const created = await create({ title: 'team', model: 'gpt-6.2-sol', effort: 'low' });
+    await idle(created.id);
+    const since = Date.now();
+    await compose(created.id, 'team please');
+    const working = await until(created.id, (s) => s.agents.length === 3 && s.agents.some((a) => a.state === 'running'));
+    assert.ok(working, 'seen at work');
+    const done = await until(created.id, (s) => s.status.value === 'idle' && s.status.at > since && s.agents.length === 3 && s.agents.every((a) => a.state === 'stopped'));
+    assert.ok(done, 'done, all of them');
+    const [scout, builder, deeper] = done.agents;
+    assert.deepEqual(
+      done.agents.map((a) => [a.agentType, a.description, a.parentId, a.model, a.tokens]),
+      [
+        ['Schrodinger', 'scout', null, 'gpt-6.2-sol', 15_033],
+        ['Fermat', 'builder', null, 'gpt-6.2-sol', 15_033],
+        ['Hypatia', 'deeper', scout!.id, 'gpt-6.2-sol', 15_033],
+      ],
+      'the third was started by the first',
+    );
+    for (const agent of done.agents) assert.ok(agent.transcriptPath?.endsWith(`-${agent.id}.jsonl`) && agent.endedAt !== null && agent.endedAt >= agent.startedAt, agent.agentType);
+
+    // The session's conversation: a block for each it started, linked to it, and each one's report.
+    const socket = await conversation(created.id);
+    assert.ok(await waitFor(() => follow(socket.messages).turns[0]?.durationMs != null, 5000));
+    const entries = follow(socket.messages).entries;
+    assert.deepEqual(
+      entries.filter((e) => e.kind === 'agent').map((e) => e.kind === 'agent' && [e.agentType, e.description, e.state, e.agentId]),
+      [
+        [null, 'scout', 'done', scout!.id],
+        [null, 'builder', 'done', builder!.id],
+      ],
+    );
+    const reports = entries.flatMap((e) => (e.kind === 'task' ? [[e.description, e.state, e.agentId]] : [])).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    assert.deepEqual(reports, [
+      ['builder', 'done', builder!.id],
+      ['scout', 'done', scout!.id],
+    ]);
+    // Opened, a block shows what it was started as and its report.
+    const block = entries.find((e) => e.kind === 'agent' && e.agentId === scout!.id)!;
+    const detail = (await request(app.port, 'GET', `/api/sessions/${created.id}/conversation/${encodeURIComponent(block.id)}`, { headers })).json as EntryDetail;
+    assert.deepEqual([detail.input, detail.text], [{ agent: '/root/scout', model: 'gpt-6.2-sol', reasoning_effort: 'low' }, 'teammate answer: look around']);
+    socket.ws?.close();
+
+    // A sub-agent's own, without the copy of its starter's history it begins with: a task in plain
+    // words is a prompt from the one that sent it, a sealed one shows nothing.
+    const own = async (agent: string) => {
+      const view = await openSocket(app.port, `/ws/conversation?id=${created.id}&agent=${agent}`, headers);
+      assert.equal(view.status, 101);
+      await waitFor(() => follow(view.messages).entries.some((e) => e.kind === 'text'), 5000);
+      view.ws?.close();
+      return follow(view.messages);
+    };
+    const scoutView = await own(scout!.id);
+    assert.deepEqual([kinds(scoutView.entries), scoutView.turns.length], [['agent', 'task', 'tool', 'text'], 1]);
+    assert.deepEqual(kinds((await own(builder!.id)).entries), ['text']);
+    const deeperView = await own(deeper!.id);
+    assert.deepEqual(
+      deeperView.entries.map((e) => (e.kind === 'prompt' ? [e.kind, e.from, e.text] : [e.kind])),
+      [['prompt', '/root/scout', 'look deeper'], ['text']],
+    );
+  });
+
+  test('one it does not wait for works on after the turn, and is followed until it ends', async () => {
+    const created = await create({ title: 'detached' });
+    await idle(created.id);
+    const since = Date.now();
+    await compose(created.id, 'detach');
+    const after = await until(created.id, (s) => s.status.value === 'idle' && s.status.at > since && s.agents[0]?.state === 'running');
+    assert.ok(after, 'the turn is over, and its sub-agent at work');
+    const ended = await until(created.id, (s) => s.agents[0]?.state === 'stopped');
+    assert.deepEqual([ended?.agents[0]?.agentType, ended?.agents[0]?.state, ended?.status.value], ['Dee', 'stopped', 'idle']);
+    // Its block is done by the notice that came between turns.
+    const socket = await conversation(created.id);
+    assert.ok(await waitFor(() => follow(socket.messages).entries.some((e) => e.kind === 'agent' && e.state === 'done'), 5000));
+    socket.ws?.close();
+  });
+
   test('work handed to it comes back from the file of its conversation', async () => {
     const parent = (await create({ vendor: 'fake', title: 'lead' })).id;
     const child = (await create({ title: 'helper' })).id;

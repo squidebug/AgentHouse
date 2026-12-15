@@ -1,5 +1,6 @@
-import type { SessionStatus } from '@agenthouse/protocol';
+import type { AgentInfo, SessionStatus } from '@agenthouse/protocol';
 import { initialStatus, unobservedStatus } from '../claude/status';
+import { CodexAgents } from '../codex/agents';
 import { codexHome, contextUsedPct, findRollout, RolloutFollower } from '../codex/rollout';
 import { applyState, blockedStatus, dialogReason, inputOnScreen, OscReader, stateReport, titleThread, type StateReport } from '../codex/status';
 import { STATE_REPORT_SINCE } from '../codex/versions';
@@ -31,12 +32,14 @@ export interface CodexObserverOptions {
 /**
  * A Codex session, observed through what it tells its terminal (its state, and
  * in its title the conversation it is in) and through the file it keeps of that
- * conversation (the model, the effort, the context in use). Nothing of the
- * user's Codex is changed for it: no hook, no file of its settings.
+ * conversation (the model, the effort, the context in use, the sub-agents it
+ * started, each followed through a file of its own: codex/agents.ts). Nothing of
+ * the user's Codex is changed for it: no hook, no file of its settings.
  */
 export class CodexObserver extends Observer {
   private readonly osc = new OscReader();
   private readonly home: string;
+  private readonly subagents: CodexAgents;
   /** What the conversation itself reported last. */
   private main: SessionStatus;
   /** The dialogs Codex reports apart from it, by their id: what it asks as it starts. */
@@ -56,6 +59,7 @@ export class CodexObserver extends Observer {
     super(options.thread, reports ? initialStatus() : unobservedStatus());
     this.main = this.status;
     this.home = codexHome(options.env);
+    this.subagents = new CodexAgents(this.home, Date.now());
     this.watch();
     // One it goes on with has its file already: the conversation shows before the title names it.
     if (options.thread !== null) {
@@ -68,6 +72,10 @@ export class CodexObserver extends Observer {
       }, FIRST_REPORT_WAIT_MS);
       this.firstReport.unref();
     }
+  }
+
+  get agents(): AgentInfo[] {
+    return this.subagents.agents;
   }
 
   /** Codex calls itself idle while a selection stands where its input would be: its screen says. */
@@ -112,6 +120,7 @@ export class CodexObserver extends Observer {
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();
     super.exited(code, at);
+    this.subagents.ended(at);
     this.main = this.status;
     this.watch();
   }
@@ -165,9 +174,13 @@ export class CodexObserver extends Observer {
     this.setStatus(this.shown());
   }
 
-  /** While it works or waits, and all the while for one that tells no state, the file is looked at now and then: nothing else says that it grew. */
+  /**
+   * While it works or waits, while a sub-agent of it works (its turn may have ended meanwhile), and
+   * all the while for one that tells no state, the files are looked at now and then: nothing else
+   * says that they grew.
+   */
   private watch(): void {
-    const on = !this.done && this.main.value !== 'idle' && this.main.value !== 'starting';
+    const on = !this.done && ((this.main.value !== 'idle' && this.main.value !== 'starting') || this.subagents.busy);
     if (on === (this.watching !== undefined)) return;
     if (on) {
       this.watching = setInterval(() => this.look(), WATCH_MS);
@@ -221,6 +234,7 @@ export class CodexObserver extends Observer {
     }
     const follower = this.follower;
     await follower.read();
+    const agents = await this.subagents.read(follower);
     if (this.done || this.follower !== follower) return;
     // What the file says is held against what is shown each time: the state a line belongs to may come after the line.
     const { model, effort, contextWindow, contextTokens, error } = follower.facts;
@@ -244,6 +258,10 @@ export class CodexObserver extends Observer {
         this.status = shown;
         changed = true;
       }
+    }
+    if (agents) {
+      changed = true;
+      this.watch();
     }
     if (changed) this.emit('change');
   }

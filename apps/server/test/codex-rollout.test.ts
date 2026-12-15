@@ -106,9 +106,9 @@ describe('a conversation file followed as it grows', () => {
     const id = '018f6b1e-7a3c-7d21-9b4e-3c5a7f9d1e30';
     const file = rollout(id, T0, jsonl([sessionMeta(T0, '/work/shop'), taskStarted(T0 + 1, 't1'), turnContext(T0 + 2, 't1', 'gpt-6.2-sol', 'low')]));
     const follower = new RolloutFollower(file);
-    assert.deepEqual({ ...follower.facts }, { model: null, effort: null, contextWindow: null, contextTokens: null, error: null });
+    assert.deepEqual({ ...follower.facts }, { model: null, effort: null, contextWindow: null, contextTokens: null, error: null, totalTokens: null, turnStartedAt: null, turnEndedAt: null });
     assert.equal(await follower.read(), true);
-    assert.deepEqual({ ...follower.facts }, { model: 'gpt-6.2-sol', effort: 'low', contextWindow: 475_000, contextTokens: null, error: null });
+    assert.deepEqual({ ...follower.facts }, { model: 'gpt-6.2-sol', effort: 'low', contextWindow: 475_000, contextTokens: null, error: null, totalTokens: null, turnStartedAt: T0 + 1, turnEndedAt: null });
     const facts = follower.facts;
     assert.equal(await follower.read(), false, 'nothing new in it');
     assert.equal(follower.facts, facts, 'and the very same facts');
@@ -117,11 +117,12 @@ describe('a conversation file followed as it grows', () => {
     appendFileSync(file, jsonl([tokenCount(T0 + 3, last, last)]));
     assert.equal(await follower.read(), true);
     assert.equal(follower.facts.contextTokens, 15_514, 'what the latest answer left in the window');
+    assert.equal(follower.facts.totalTokens, 15_514, 'and what the conversation took in all');
 
     // The user changed the model in the session: the next turn runs with it.
     appendFileSync(file, jsonl([taskComplete(T0 + 4, 't1', 900, 'Done.'), settingsApplied(T0 + 5, 'gpt-6.2-terra', 'high'), taskStarted(T0 + 6, 't2', 258_400)]));
     assert.equal(await follower.read(), true);
-    assert.deepEqual({ ...follower.facts }, { model: 'gpt-6.2-terra', effort: 'high', contextWindow: 258_400, contextTokens: 15_514, error: null });
+    assert.deepEqual({ ...follower.facts }, { model: 'gpt-6.2-terra', effort: 'high', contextWindow: 258_400, contextTokens: 15_514, error: null, totalTokens: 15_514, turnStartedAt: T0 + 6, turnEndedAt: T0 + 4 }, 'when its turns began and ended, by their records');
   });
 
   test('a turn that failed leaves Codex\'s word for why, until the next turn starts', async () => {
