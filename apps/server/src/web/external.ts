@@ -5,6 +5,7 @@ import type { SessionInfo, TranscriptSegment } from '@agenthouse/protocol';
 import { listedSessions, listedStatus, type ListedSession } from '../claude/sessions';
 import { initialTelemetry, turnEnded } from '../claude/status';
 import { findTranscript, latestRun, transcriptFile, type LatestRun } from '../claude/transcript';
+import { namesHost } from '../shared/conversation-file';
 import { tailRecords } from '../shared/tail';
 
 /**
@@ -32,11 +33,10 @@ const JUST_ENDED_MS = 60_000;
 type Shown = ListedSession & { sessionId: string; cwd: string };
 
 /**
- * A folder on another machine (\\host\share). A session there is left out: its notes would be read
+ * A session in a folder on another machine (\\host\share) is left out: its notes would be read
  * from there, and Windows sends the user's credentials to such a host.
  */
-const remote = (cwd: string) => /^(\\\\|\/\/)/.test(cwd);
-const canShow = (entry: ListedSession): entry is Shown => entry.sessionId !== null && entry.cwd !== null && !remote(entry.cwd);
+const canShow = (entry: ListedSession): entry is Shown => entry.sessionId !== null && entry.cwd !== null && !namesHost(entry.cwd);
 
 /** A file's size and time of change in one word, to tell whether it changed; null when it is not there. */
 async function fileState(file: string): Promise<{ key: string; at: number } | null> {

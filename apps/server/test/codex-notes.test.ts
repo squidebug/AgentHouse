@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, describe, test } from 'node:test';
 import type { SessionInfo } from '@agenthouse/protocol';
 import { codexInstructionFiles, codexSkillFile, codexSkillsOf, listedCodexSkills, projectFolders, skillsOfListing } from '../src/codex/notes';
+import { namesHost } from '../src/shared/conversation-file';
 
 // What Codex 0.174.0 reads into a session by itself was seen with `codex debug prompt-input` in a
 // folder of marker files (facts §3.2): these folders are laid out the same way.
@@ -175,6 +176,19 @@ describe('the skills', () => {
       ['shared', 'folder-x', 'deep-one', 'mine', 'theirs'],
       "a file outside Codex's sessions folder is not read; what lies in the folders is listed all the same",
     );
+  });
+
+  test('a file the listing names on another machine, or as a device, is not asked of the file system', async () => {
+    assert.deepEqual(['//host/share/skills', '\\\\host\\share\\skills', '//?/skills', '\\\\.\\pipe\\x'].map(namesHost), [true, true, true, true]);
+    assert.deepEqual([path.join(sub, 'x'), 'skills/x', ''].map(namesHost), [false, false, false]);
+    // The project's own skill, named through the device form of its folder: looked up, it would be
+    // found where the project's skills are. Held as it is written, it lies in no folder known here.
+    const device = `//?/${path.join(sub, '.agents', 'skills').replace(/\\/g, '/')}`;
+    const rollout = path.join(home, 'sessions', '2026', '12', '10', 'rollout-2026-12-10T09-00-00-01a2b3c4-0000-7000-8000-000000000002.jsonl');
+    const text = listing([device], ['- shared: the nearest one (file: r0/near/SKILL.md)']);
+    put(rollout, JSON.stringify({ timestamp: '2026-12-10T00:00:00.000Z', type: 'response_item', payload: { type: 'message', role: 'developer', content: [{ type: 'input_text', text }] } }) + '\n');
+    const [shared] = await codexSkillsOf(session(sub, [rollout]), dirs);
+    assert.deepEqual([shared?.name, shared?.source, shared?.editable], ['shared', 'builtin', false]);
   });
 
   test("a .codex folder that is Codex's own home holds the user's skills, not the project's", async () => {

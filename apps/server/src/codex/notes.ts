@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline';
 import type { MemoryFile, SessionInfo, SkillInfo } from '@agenthouse/protocol';
 import { obj } from '../claude/json';
 import { noteHeader, noteInside, noteStart } from '../claude/notes';
+import { namesHost } from '../shared/conversation-file';
 import { isCodexRollout } from './rollout';
 
 // What the Codex CLI reads into a session by itself, as 0.174.0 does it on Windows (seen with
@@ -264,11 +265,15 @@ export async function codexSkillsOf(session: Pick<SessionInfo, 'cwd' | 'transcri
   const used = new Set(session.invoked);
   // Codex names a file by its real path; a folder may be named in a short form (a temp folder's 8.3 name).
   const real = (file: string) => realpath(file).catch(() => path.resolve(file));
+  // A file the listing names is text of the conversation's file, which holds others' words too: one
+  // on another machine, or named as a device, is held against the folders as it is written and
+  // never asked of the file system (namesHost says why).
+  const named = (file: string) => (namesHost(file) ? path.resolve(file) : real(file));
   const realRoots = async () => Promise.all((await skillRoots(session.cwd, dirs)).map(async (root) => ({ ...root, dir: await real(root.dir) })));
   const [listed, own, roots, realHome] = await Promise.all([rollout ? listedCodexSkills(rollout.path) : Promise.resolve([]), ownSkills(session.cwd, dirs), realRoots(), real(home)]);
   const skills: SkillInfo[] = await Promise.all(
     listed.map(async ({ name, about, file }): Promise<SkillInfo> => {
-      const source = sourceOf(file && (await real(file)), roots, realHome);
+      const source = sourceOf(file && (await named(file)), roots, realHome);
       return { name, about, source, used: used.has(name), editable: own.get(name)?.source === source };
     }),
   );
