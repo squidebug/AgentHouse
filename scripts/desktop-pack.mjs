@@ -57,6 +57,13 @@ if (missing.length) {
   console.error(`not built: ${missing.join(', ')}\nrun pnpm build first`);
   process.exit(1);
 }
+// The page's build has each font once, as woff2 (apps/web/vite.config.ts). The font packages name a
+// woff of each too, and a build that carried those again would be two thirds larger, unnoticed.
+const twice = readdirSync(path.join(root, 'apps/web/dist/assets')).filter((name) => name.endsWith('.woff'));
+if (twice.length) {
+  console.error(`the page's build carries ${twice.length} .woff files beside its woff2: apps/web/vite.config.ts no longer takes them out of the font packages' CSS`);
+  process.exit(1);
+}
 
 // Electron as its package has it (downloaded the first time the package is asked for its path).
 const electronExe = desktopRequire('electron');
@@ -69,7 +76,21 @@ writeFileSync(path.join(out, MARK), 'Made by scripts/desktop-pack.mjs, which mak
 for (const name of readdirSync(out)) {
   if (name !== MARK) rmSync(path.join(out, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
-cpSync(path.dirname(electronExe), out, { recursive: true });
+// Electron comes with what any app might load. Left out is what this one never does, a fifth of the folder:
+//  - Chromium's own words (its menus, its error pages) in every language but the two the app speaks.
+//    A language without its file is Chromium's to replace: by the system's, if that has one, else by en-US.
+//  - The shader compiler of WebGPU (dxcompiler.dll). The page draws with WebGL, whose compiler is
+//    d3dcompiler_47.dll; a page that asked for a WebGPU device would be refused one.
+//  - The software Vulkan (vk_swiftshader, vulkan-1). Chromium on Windows does not draw with it by
+//    itself: with the GPU off, WebGL comes from Windows' own software Direct3D.
+const LOCALES = new Set(['en-US.pak', 'ko.pak']);
+const LEFT_OUT = new Set(['dxcompiler.dll', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll']);
+cpSync(path.dirname(electronExe), out, {
+  recursive: true,
+  // By the names of the file and of its folder alone: deeper down Node gives the path in another form (see `pack` below).
+  filter: (source) => (path.basename(path.dirname(source)) === 'locales' ? LOCALES.has(path.basename(source)) : !LEFT_OUT.has(path.basename(source))),
+});
+for (const name of LOCALES) if (!existsSync(path.join(out, 'locales', name))) throw new Error(`this Electron has no locales/${name}: Chromium would not start`);
 // Electron's own sample app: with no app beside it, the exe would open that.
 rmSync(path.join(out, 'resources', 'default_app.asar'), { force: true });
 const exe = path.join(out, `${NAME}.exe`);
