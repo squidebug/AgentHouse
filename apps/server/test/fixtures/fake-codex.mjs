@@ -223,6 +223,10 @@ function command(turn, line, status, extra = {}) {
 // started with its starter's conversation (`fork_context`) has a copy of that conversation's
 // records first, which its first line says are not its own.
 
+// What a sub-agent starts itself comes this long after its own start, as after a model's answer:
+// by then the one that started it has started its others, whose starts are written first.
+const OWN_WORK_MS = 300;
+
 /** The session's own conversation, as the starter of sub-agents. */
 const mainConversation = {
   get id() {
@@ -294,7 +298,10 @@ class SubConversation {
     this.write('turn_context', { turn_id: turn, cwd: process.cwd(), ...permissions, model, effort });
     this.write('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: prompt }] });
     this.item(turn, { type: 'UserMessage', id: threadId(), client_id: threadId(), content: [{ type: 'text', text: prompt, text_elements: [] }] });
-    if (work) await work(this, turn);
+    if (work) {
+      await pause(OWN_WORK_MS);
+      await work(this, turn);
+    }
     await pause(ms);
     const last = `sub-agent answer: ${prompt}`;
     this.item(turn, { type: 'AgentMessage', id: `msg_${randomBytes(12).toString('hex')}`, content: [{ type: 'Text', text: last }], phase: 'final_answer' });
@@ -403,7 +410,10 @@ class Teammate {
     const head = `Message Type: NEW_TASK\nTask name: ${this.path}\nSender: ${starter.path}\nPayload:\n`;
     const content = sealed ? [{ type: 'input_text', text: head }, { type: 'encrypted_content', encrypted_content: SEALED }] : [{ type: 'input_text', text: head + task }];
     this.write('response_item', { type: 'agent_message', id: `amsg_${threadId()}`, author: starter.path, recipient: this.path, content });
-    if (work) await work(this, turn);
+    if (work) {
+      await pause(OWN_WORK_MS);
+      await work(this, turn);
+    }
     await pause(ms);
     const last = `teammate answer: ${task}`;
     const id = `msg_${randomBytes(12).toString('hex')}`;
