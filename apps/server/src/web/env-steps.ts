@@ -5,6 +5,7 @@
 // `environment` in `apps/web/src/strings/`): a word changed there is changed here.
 import path from 'node:path';
 import { VENDOR_NAMES, type CliInstall, type EnvCode, type EnvStep, type Vendor } from '@agenthouse/protocol';
+import { calledByPowerShell, quotedForBash } from './cli/quote';
 import { codexInstallerFolder, npmGlobalFolder } from './cli/resolve';
 import type { Lang } from './words';
 
@@ -45,12 +46,13 @@ type Runs = Pick<CliInstall, 'shim' | 'onPath'>;
 
 /**
  * A command of a CLI as a terminal takes it: by its name where PATH leads to the file that runs
- * (or none runs yet), else by that file, quoted as PowerShell takes a path to call, or sh.
+ * (or none runs yet), else by that file, written as PowerShell takes a path to call, or sh (`quote.ts`:
+ * whatever the folder is called, the line runs that file and nothing else).
  */
 function commandOf(vendor: Vendor, args: string, runs?: Runs): string {
   const rest = args ? ` ${args}` : '';
   if (!runs || runs.onPath) return `${PROGRAM[vendor]}${rest}`;
-  return isWindows ? `& '${runs.shim.replace(/'/g, "''")}'${rest}` : `'${runs.shim.replace(/'/g, "'\\''")}'${rest}`;
+  return isWindows ? `& ${calledByPowerShell(runs.shim)}${rest}` : `${quotedForBash(runs.shim)}${rest}`;
 }
 
 /** The command that logs the CLI in, for the install that runs. */

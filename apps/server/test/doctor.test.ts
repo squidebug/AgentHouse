@@ -12,7 +12,7 @@ import { writeAppSettings } from '../src/web/app-settings';
 import { outsidePath } from '../src/web/cli/resolve';
 import { EnvService, type HostFacts } from '../src/web/doctor';
 import { cliChecks, formatChecks, noCliCheck, type Check } from '../src/web/doctor-command';
-import { codexUpdateSteps, hookSteps, hostSteps, installCommand, loginSteps } from '../src/web/env-steps';
+import { codexUpdateSteps, hookSteps, hostSteps, installCommand, loginCommand, loginSteps } from '../src/web/env-steps';
 import { installFakeClaude, installFakeCodex, login, request, startServer } from './helpers';
 
 const serverDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -214,6 +214,30 @@ test('a CLI that is not logged in is told with the command that logs in the file
       { text: 'codex login', label: 'ChatGPT account' },
       { text: 'codex', label: 'An API key is chosen on its first screen' },
     ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the command for a file PATH does not lead to is written so that PowerShell runs that file, whatever its folder is called', { skip: !isWindows }, () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'agenthouse-steps-quote-'));
+  try {
+    // A folder a user's machine may have. The four letters after (x86) are the typographic single quotes, which
+    // PowerShell reads as '; ]x[ is no valid pattern, and PowerShell looks a program's path up as one.
+    const tick = '`';
+    const quotes = String.fromCharCode(0x2018, 0x2019, 0x201a, 0x201b);
+    const odd = path.join(dir, `it's a 폴더 $HOME (x86) ${quotes} ]x[ ${tick}y`);
+    mkdirSync(odd, { recursive: true });
+    // What stands in for the CLI says what it was given.
+    const shim = path.join(odd, 'claude.cmd');
+    writeFileSync(shim, '@echo off\r\necho given %*\r\n');
+    const command = loginCommand('claude', { shim, onPath: false });
+    const twice = [...quotes].map((quote) => quote + quote).join('');
+    assert.equal(command, `& '${path.join(dir, `it''s a 폴더 $HOME (x86) ${twice} ${tick}]x${tick}[ ${tick}${tick}y`, 'claude.cmd')}' auth login`);
+    // Read by PowerShell itself, the line starts that file and gives it the rest.
+    const powershell = `${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
+    const ran = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8' });
+    assert.deepEqual([ran.status, ran.stdout.trim()], [0, 'given auth login'], ran.stderr);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

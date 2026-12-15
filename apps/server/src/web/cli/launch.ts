@@ -20,6 +20,7 @@ import { NO_DAEMON_SINCE, TITLE_THREAD_ID_SINCE } from '../../codex/versions';
 import { ownNode, type Runtime } from '../../shared/own-node';
 import { versionAtLeast } from '../../shared/version';
 import { Told, words, type Words } from '../words';
+import { calledByPowerShell, quotedForBash, quotedForPowerShell } from './quote';
 import { nodeProgram } from './resolve';
 
 export class LaunchError extends Told {
@@ -109,18 +110,15 @@ export function commandShell(): CommandShell {
   return process.platform === 'win32' && !gitBashPath() ? 'powershell' : 'bash';
 }
 
-// One argument as each shell takes it to the letter: between single quotes neither expands anything.
-// PowerShell ends such a string at the four typographic single quotes as it does at ', so each is doubled.
+// One argument as each shell takes it to the letter (`quote.ts`), a path with the slashes every one of them reads.
+const slashed = (value: string) => value.replace(/\\/g, '/');
 const QUOTED: Record<CommandShell, (value: string) => string> = {
-  bash: (value) => `'${value.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`,
-  powershell: (value) => `'${value.replace(/\\/g, '/').replace(/['\u{2018}-\u{201B}]/gu, '$&$&')}'`,
+  bash: (value) => quotedForBash(slashed(value)),
+  powershell: (value) => quotedForPowerShell(slashed(value)),
 };
 // What a path may not have to stand between double quotes in every shell: what bash or PowerShell
 // expands there, and what ends the string (for PowerShell the three typographic double quotes too).
 const NOT_BETWEEN_DOUBLE_QUOTES = /["$`\u{201C}-\u{201E}]/u;
-// The program PowerShell is to run. After its call operator a path is looked up as a pattern as well,
-// and one that is no valid pattern (`]x[`) does not run: [ ] and a backtick each get a backtick before them.
-const calledByPowerShell = (file: string) => QUOTED.powershell(file).replace(/[[\]`]/g, '`$&');
 
 /** A command line of the relay's, and the shell it is written for when it does not read the same in all of them. */
 export interface RelayCommand {
@@ -166,7 +164,7 @@ export function relayCommand(mode: 'hook' | 'status' | 'subagent', configPath: s
   const [program = '', ...rest] = parts;
   const set = given.map(([name, value]) => `$env:${name}='${value}'; `).join('');
   const unset = given.map(([name]) => `; $env:${name}=$null`).join('');
-  return { command: `${set}& ${calledByPowerShell(program)} ${rest.map(QUOTED.powershell).join(' ')}${unset}`, ...named };
+  return { command: `${set}& ${calledByPowerShell(slashed(program))} ${rest.map(QUOTED.powershell).join(' ')}${unset}`, ...named };
 }
 
 /**
