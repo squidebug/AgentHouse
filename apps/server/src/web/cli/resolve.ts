@@ -2,6 +2,7 @@
 // itself rather than cmd.exe. That keeps its pid comparable with the one
 // `claude agents --json` reports and avoids cmd.exe argument quoting.
 import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { inElectron, type Runtime } from '../../shared/own-node';
 
@@ -42,6 +43,31 @@ export function findOnPath(name: string, env: NodeJS.ProcessEnv = process.env): 
     }
   }
   return hits;
+}
+
+/** Where Codex's own installer puts it on Windows, a folder it adds to PATH for what starts afterwards only; null elsewhere. */
+export const codexInstallerFolder = (env: NodeJS.ProcessEnv = process.env): string | null =>
+  isWindows && env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'Programs', 'OpenAI', 'Codex', 'bin') : null;
+
+/** npm's global folder on Windows, unless its prefix was changed; null elsewhere. */
+export const npmGlobalFolder = (env: NodeJS.ProcessEnv = process.env): string | null => (isWindows && env.APPDATA ? path.join(env.APPDATA, 'npm') : null);
+
+/**
+ * Where a CLI lies when it is installed and PATH does not lead to it: the folder Claude Code's own
+ * installer uses, which leaves PATH as it is; the one Codex's installer uses; and npm's global folder.
+ */
+export function installFolders(env: NodeJS.ProcessEnv = process.env): string[] {
+  const home = os.homedir();
+  const folders = [path.join(home, '.local', 'bin')];
+  if (isWindows) folders.push(...[codexInstallerFolder(env), npmGlobalFolder(env)].filter((folder): folder is string => folder !== null));
+  else folders.push(path.join(home, '.claude', 'local'), '/opt/homebrew/bin', '/usr/local/bin');
+  return folders;
+}
+
+/** The files of `name` in `folders` that the PATH of `env` does not lead to. */
+export function outsidePath(name: string, folders: readonly string[], env: NodeJS.ProcessEnv = process.env): string[] {
+  const onPath = new Set(findOnPath(name, env).map((file) => path.dirname(file).toLowerCase()));
+  return findOnPath(name, { ...env, PATH: folders.join(path.delimiter) }).filter((file) => !onPath.has(path.dirname(file).toLowerCase()));
 }
 
 /** Where a node for a script is looked for: on the PATH of `env`, for the runtime that asks (this process's own unless a test says otherwise). */

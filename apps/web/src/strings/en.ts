@@ -95,6 +95,7 @@ export const en: Strings = {
   issue: {
     noCli: 'Claude Code or Codex needed',
     fileUnusable: (cli) => `${cli} executable cannot be used`,
+    offPath: (cli) => `${cli} is off PATH`,
     loggedOut: (cli) => `${cli} login needed`,
     hooksBlocked: 'Hooks blocked · managed policy',
     hooksOff: 'Hooks off · disableAllHooks',
@@ -118,6 +119,7 @@ export const en: Strings = {
   default: 'Default',
   notInstalled: 'Not installed',
   needsNode: 'Needs node',
+  offPath: 'Off PATH',
   noIssues: 'No issues',
   sentTo: (n) => `Sent to ${many(n, 'session')}`,
   delegatedTo: (n) => `Delegated to ${many(n, 'session')}`,

@@ -444,6 +444,7 @@ describe('how often Claude is asked for its list, and which Claude', () => {
     selected: file === null ? null : 0,
     loggedIn: true,
     chosen: null,
+    offPath: [],
     ...more,
   });
   /** An environment check that says what it is told to, and keeps what it was asked: `known` is what was found last, `look` a new look at the machine. */

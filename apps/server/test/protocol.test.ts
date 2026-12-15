@@ -136,11 +136,15 @@ describe('host protocol', () => {
         [['ENV_HOST_OUTDATED', 'pnpm dev:stop']],
       );
       assert.deepEqual(await hostMessages({ build: hostBuildId(), stateDir, stopCommand: 'pnpm stop' }), []);
-      // In the desktop app there is no command for it: the tray ends everything, and the sentence says so.
+      // What to do about it: what runs is finished first, then the host is ended and started by its commands.
+      assert.deepEqual(messages[0]?.steps?.map((step) => step.code?.map((one) => one.text)), [undefined, ['pnpm dev:stop']]);
+      const page = await hostMessages({ build: 'built-before', stateDir, stopCommand: 'pnpm stop', startCommand: 'pnpm start' });
+      assert.deepEqual(page[0]?.steps?.[1], { text: '터미널에서 끝내고 다시 시작', code: [{ text: 'pnpm stop' }, { text: 'pnpm start' }] });
+      // In the desktop app there is no command for it: the tray ends everything, and the steps say so.
       const inApp = await hostMessages({ build: 'built-before', stateDir, stopCommand: null });
       assert.deepEqual(inApp.map((m) => [m.id, 'command' in m]), [['ENV_HOST_OUTDATED', false]]);
-      assert.match(inApp[0]?.text ?? '', /트레이/);
-      assert.match((await hostMessages({ build: 'built-before', stateDir, stopCommand: null }, 'en'))[0]?.text ?? '', /tray/);
+      assert.deepEqual(inApp[0]?.steps?.map((step) => [/트레이/.test(step.text), 'code' in step]), [[false, false], [true, false]]);
+      assert.match((await hostMessages({ build: 'built-before', stateDir, stopCommand: null }, 'en'))[0]?.steps?.[1]?.text ?? '', /tray/);
     } finally {
       await rm(stateDir, { recursive: true, force: true });
     }

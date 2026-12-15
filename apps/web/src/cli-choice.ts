@@ -10,6 +10,7 @@ import {
   type CodexPermissionMode,
   type EnvMessage,
   type EnvReport,
+  type EnvStep,
   type SessionVendor,
   type Vendor,
 } from '@agenthouse/protocol';
@@ -45,19 +46,26 @@ export function launchedKey(env: EnvReport | null, vendor: Vendor): string {
   return install ? [install.file, ...install.args, install.version ?? ''].join('\n') : '';
 }
 
-/** Radio values of the executable dialog: follow PATH, a typed file, or `install:<index>`. */
+/** Radio values of the executable dialog: follow PATH, a typed file, `install:<index>`, or `off:<index>` for a file found off PATH. */
 export const SHELL = 'shell';
 export const CUSTOM = 'custom';
+const INSTALL = 'install:';
+const OFF = 'off:';
+/** The radio value of an install on PATH, and of a file found off PATH, by their places in the status. */
+export const installChoice = (index: number): string => `${INSTALL}${index}`;
+export const offChoice = (index: number): string => `${OFF}${index}`;
 
 /**
  * Where the dialog starts: the file chosen (one of those on PATH, or typed), else
  * the shell's. The first install on PATH is the shell's, so choosing it is shown
  * as following PATH; a chosen file that cannot run is shown typed, to correct.
+ * With nothing chosen and nothing to run, it starts on the file that was found off
+ * PATH: saving is all that is left to do.
  */
 export function initialChoice(status: CliStatus): { value: string; custom: string } {
-  if (!status.chosen) return { value: SHELL, custom: '' };
-  const install = status.selected === null ? undefined : status.installs[status.selected];
-  if (install?.onPath) return { value: status.selected === firstOnPath(status) ? SHELL : `install:${status.selected}`, custom: '' };
+  if (!status.chosen) return { value: !status.installs.length && status.offPath.length ? offChoice(0) : SHELL, custom: '' };
+  const { selected } = status;
+  if (selected !== null && status.installs[selected]?.onPath) return { value: selected === firstOnPath(status) ? SHELL : installChoice(selected), custom: '' };
   return { value: CUSTOM, custom: status.chosen };
 }
 
@@ -65,7 +73,8 @@ export function initialChoice(status: CliStatus): { value: string; custom: strin
 export function chosenPath(status: CliStatus, value: string, custom: string): string | null {
   if (value === SHELL) return null;
   if (value === CUSTOM) return custom.trim();
-  return status.installs[Number(value.slice('install:'.length))]?.shim ?? null;
+  if (value.startsWith(OFF)) return status.offPath[Number(value.slice(OFF.length))] ?? null;
+  return status.installs[Number(value.slice(INSTALL.length))]?.shim ?? null;
 }
 
 export function firstOnPath(status: CliStatus): number {
@@ -74,10 +83,26 @@ export function firstOnPath(status: CliStatus): number {
 
 /**
  * What a CLI's row says when none of it can start: that it is not installed, or that it is, as a
- * script with no node to run it. The environment check knows which, and says the second in a message.
+ * script with no node to run it, or in a folder PATH does not lead to. The environment check knows
+ * which: the second it says in a message, the third by the files it found.
  */
 export function missingLabel(env: EnvReport, vendor: Vendor): string {
-  return env.messages.some((message) => message.id === `ENV_${vendor.toUpperCase()}_NEEDS_NODE`) ? t.needsNode : t.notInstalled;
+  if (env.messages.some((message) => message.id === `ENV_${vendor.toUpperCase()}_NEEDS_NODE`)) return t.needsNode;
+  return env.clis[vendor].offPath.length ? t.offPath : t.notInstalled;
+}
+
+/**
+ * What to do so that a CLI none of which can start does: the steps of what the environment check
+ * said of that CLI (it lies off PATH, it has no node to run it, it is not installed), else of there
+ * being none of either.
+ */
+export function missingSteps(env: EnvReport, vendor: Vendor): readonly EnvStep[] {
+  const id = vendor.toUpperCase();
+  for (const one of [`ENV_${id}_OFF_PATH`, `ENV_${id}_NEEDS_NODE`, `ENV_${id}_MISSING`, 'ENV_NO_CLI']) {
+    const steps = env.messages.find((message) => message.id === one)?.steps;
+    if (steps?.length) return steps;
+  }
+  return [];
 }
 
 /** What the start screen lists: errors and warnings. Notes (no Codex, an old Node) stay in the environment check. */
@@ -98,8 +123,8 @@ export function stopsStartup(env: EnvReport, passed: readonly string[]): boolean
 }
 
 /**
- * An issue as one line of the start screen: a short label (the server's
- * sentence otherwise), the CLI it is about, and whether 변경 fixes it.
+ * An issue as the head of its card on the start screen: a short label (the
+ * server's sentence otherwise), the CLI it is about, and whether 변경 fixes it.
  */
 export function describeIssue(message: EnvMessage): { label: string; vendor: Vendor | null; change: boolean } {
   const match = /^ENV_(CLAUDE|CODEX)_(.+)$/.exec(message.id);
@@ -109,11 +134,12 @@ export function describeIssue(message: EnvMessage): { label: string; vendor: Ven
   const labels: Record<string, string> = {
     ENV_NO_CLI: t.issue.noCli,
     CHOSEN_UNUSABLE: t.issue.fileUnusable(cli),
+    OFF_PATH: t.issue.offPath(cli),
     NOT_LOGGED_IN: t.issue.loggedOut(cli),
     HOOKS_BLOCKED: t.issue.hooksBlocked,
     HOOKS_DISABLED: t.issue.hooksOff,
     ENV_HOST_OUTDATED: t.issue.hostOutdated,
     ENV_HOST_OLDER_VERSION: t.issue.hostOlder,
   };
-  return { label: labels[kind] ?? message.text, vendor, change: kind === 'CHOSEN_UNUSABLE' };
+  return { label: labels[kind] ?? message.text, vendor, change: kind === 'CHOSEN_UNUSABLE' || kind === 'OFF_PATH' };
 }

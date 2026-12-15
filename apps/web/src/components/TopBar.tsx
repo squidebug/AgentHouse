@@ -9,6 +9,7 @@ import { setAsLines } from '../workspace/stores';
 import { useAsLines, useLive } from '../workspace/use';
 import { CliDialog, CliRows } from './CliChoice';
 import { CopyCommand } from './CopyCommand';
+import { EnvSteps } from './EnvSteps';
 import { LinesIcon, MoonIcon, PulseIcon, SunIcon } from './icons';
 import { LimitsChip } from './LimitsChip';
 import { Notifications } from './Notifications';
@@ -115,7 +116,8 @@ export function TopBar({ screen, onScreen, env, envLoading, refreshEnv, mode, on
         onClose={() => setAnchor(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        slotProps={{ paper: { sx: { width: 420, maxWidth: 'calc(100vw - 32px)', p: 2, display: 'flex', flexDirection: 'column', gap: 1.5 } } }}
+        // Wide enough for an installer's line under a step to take two lines, not three.
+        slotProps={{ paper: { sx: { width: 480, maxWidth: 'calc(100vw - 32px)', p: 2, display: 'flex', flexDirection: 'column', gap: 1.5 } } }}
       >
         <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{t.environment}</Typography>
         {messages.length === 0 && <Typography sx={{ color: v.on2 }}>{t.noIssues}</Typography>}
@@ -125,7 +127,14 @@ export function TopBar({ screen, onScreen, env, envLoading, refreshEnv, mode, on
               <Box component="span" aria-hidden sx={{ flex: 'none', width: 8, height: 8, borderRadius: '50%', bgcolor: LEVEL_COLOR[message.level], transform: 'translateY(-1px)' }} />
               <Typography>{message.text}</Typography>
             </Box>
-            {message.command && <CopyCommand command={message.command} />}
+            {/* What to do about it, under its words and from where they begin; a message with one command and no steps has that. */}
+            {message.steps?.length ? (
+              <Box sx={{ pl: 2 }}>
+                <EnvSteps steps={message.steps} />
+              </Box>
+            ) : (
+              message.command && <CopyCommand command={message.command} />
+            )}
           </Box>
         ))}
         {env && (

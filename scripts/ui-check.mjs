@@ -9,7 +9,10 @@
 // delegation, the graph of all sessions (who is under whom, and when each
 // worked), a session ended and started again where it stopped, and sessions
 // started outside AgentHouse, which the fake agent lists in Claude's place
-// (ui-sample.mjs, which also writes the usage log the usage screen draws).
+// (ui-sample.mjs, which also writes the usage log the usage screen draws),
+// and what the environment check says to do on machines of their own, made up
+// around a server each: without a CLI, with one that is not logged in, with
+// one that lies off PATH (ui-guide.mjs).
 // Light and dark screenshots go to the output folder, and with --out one page
 // of them all (index.html): light next to dark, and before next to after when
 // --before names the folder an earlier run was given as --out.
@@ -24,6 +27,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { chromium } from 'playwright-core';
 import { serverRuntime } from './server-runtime.mjs';
+import { GUIDE_SCENES, guideScenes } from './ui-guide.mjs';
 import { writePage } from './ui-page.mjs';
 import { PROSE, writeOutsideSessions, writeSampleChange, writeSampleSession, writeUsageLog } from './ui-sample.mjs';
 
@@ -87,6 +91,7 @@ const SCENES = {
   external: '외부 세션',
   'external-dashboard': '외부 세션 · 대시보드',
   'external-bell': '외부 세션 · 종',
+  ...GUIDE_SCENES,
   failed: '멈춘 곳',
 };
 const scratch = mkdtempSync(path.join(os.tmpdir(), 'agenthouse-ui-'));
@@ -115,9 +120,9 @@ const git =
     .find((file) => existsSync(file)) ?? null;
 if (git) writeSampleChange({ git, cwd: work });
 
-/** A stand-in Claude Code that answers --version like the real one, installed as npm would; the file to choose. */
-function installFakeClaude(bin, version) {
-  const source = `#!/usr/bin/env node\nif (process.argv[2] === '--version') console.log('${version} (Claude Code)');\nelse console.log(JSON.stringify({ loggedIn: true }));\n`;
+/** A stand-in Claude Code that answers --version like the real one, and whether it is logged in as told, installed as npm would; the file to choose. */
+function installFakeClaude(bin, version, loggedIn = true) {
+  const source = `#!/usr/bin/env node\nif (process.argv[2] === '--version') console.log('${version} (Claude Code)');\nelse console.log(JSON.stringify({ loggedIn: ${loggedIn} }));\n`;
   mkdirSync(path.join(bin, 'node_modules', 'fake-claude'), { recursive: true });
   if (process.platform !== 'win32') {
     writeFileSync(path.join(bin, 'claude'), source);
@@ -1416,6 +1421,12 @@ try {
   await screens.getByRole('button', { name: '워크스페이스' }).click();
   check((await watched.count()) === 0 && (await row(asks.name).count()) === 0, 'turned off, they are gone: from the dashboard, the tree, the bell and the pane that showed one');
   await page.getByRole('button', { name: '라이트 모드' }).click();
+
+  // What the environment check says to do, on machines made up for it. Their PATH has no node, so
+  // only a server on a node of its own runs the stand-in there, and where an installer puts a CLI
+  // is known for Windows alone.
+  if (process.platform === 'win32' && runtime.name === 'node') await guideScenes({ browser, runtime, main, scratch, out, check, installFakeClaude, errors });
+  else console.log('INFO  what the environment check says to do is left out: its scenes are for Windows, with the servers on node');
 
   check(errors.length === 0, 'no errors in the browser console', errors.join(' | '));
   console.log(`INFO  screenshots: ${out}`);

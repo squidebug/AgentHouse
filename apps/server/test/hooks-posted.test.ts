@@ -186,7 +186,8 @@ describe('a session whose Claude posts its hook events itself', () => {
     assert.ok((await sessions()).every((s) => s.status.reason !== HOOKS_LOST_REASON), 'none of them is left');
 
     const said = async (lang: string) => ((await request(app.port, 'GET', '/api/env?refresh=1', { headers: { ...headers, 'accept-language': lang } })).json as EnvReport).messages.find((m) => m.id === 'ENV_CLAUDE_HOOKS_NOT_POSTED');
-    assert.deepEqual(await said('ko'), { id: 'ENV_CLAUDE_HOOKS_NOT_POSTED', level: 'info', text: `Claude Code ${SINCE}: 직접 보낸 hook이 오지 않아 이전처럼 명령으로 받습니다.` });
+    // Nothing is to be done about it, and that is what its one step says.
+    assert.deepEqual(await said('ko'), { id: 'ENV_CLAUDE_HOOKS_NOT_POSTED', level: 'info', text: `Claude Code ${SINCE}: 직접 보낸 hook이 오지 않아 이전처럼 명령으로 받습니다.`, steps: [{ text: '할 일 없음 · 상태는 그대로 보입니다' }] });
     assert.equal((await said('en'))?.text, `Claude Code ${SINCE}: the hook events it was to send itself did not arrive, so they are taken through commands as before.`);
 
     // The Claude is another one now: what was seen of the old one says nothing of it.

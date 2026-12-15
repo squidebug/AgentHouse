@@ -11,7 +11,8 @@ import { AGENTS_JSON_SINCE, HOOK_SHELL_SINCE, SUBAGENT_STATUS_LINE_SINCE, versio
 import { readAppSettings, writeAppSettings } from './app-settings';
 import { buildLaunch, LaunchError, postedHooksBlocker } from './cli/launch';
 import { scriptCommand } from './cli/resolve';
-import { EnvService, INSTALL_COMMAND, needsNodeText } from './doctor';
+import { EnvService, needsNodeText, offPathText } from './doctor';
+import { installCommand } from './env-steps';
 import { ExternalSessions } from './external';
 import type { HostClient } from './host-client';
 import { HostRequestError, type CloseResult, type ComposeOutcome } from '../shared/host-protocol';
@@ -255,7 +256,9 @@ export class SessionManager extends EventEmitter {
       if (!selected) {
         // Installed, as a script nothing here can start: the command that installs it would say the wrong thing.
         if (await this.options.env.needsNode(opts.vendor)) throw new LaunchError(needsNodeText(opts.vendor), 'ENV_CLI_MISSING', 409);
-        throw new LaunchError(MISSING_TEXT[opts.vendor], 'ENV_CLI_MISSING', 409, INSTALL_COMMAND[opts.vendor]);
+        // There, off PATH: it runs once the user chose it in the environment check, and is not installed anew.
+        if (status.offPath.length) throw new LaunchError(offPathText(opts.vendor), 'ENV_CLI_MISSING', 409);
+        throw new LaunchError(MISSING_TEXT[opts.vendor], 'ENV_CLI_MISSING', 409, installCommand(opts.vendor));
       }
       install = selected;
     }

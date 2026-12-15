@@ -139,16 +139,18 @@ test('the environment check says so when a CLI is a script and no node is there 
     assert.match(said?.text ?? '', /node/);
     assert.equal((await new EnvService(dir, undefined, undefined, bin, app).report(true, 'en')).messages.find((m) => m.id === 'ENV_CLAUDE_NEEDS_NODE')?.text, 'Claude Code is installed as a Node.js script, and no node was found to run it.');
     assert.ok(!report.messages.some((m) => m.id === 'ENV_CODEX_NEEDS_NODE'), 'only of the CLI it is true of');
+    // What to do about it: its own installer puts a program there that needs no node.
+    assert.deepEqual(said?.steps?.[0]?.code, [{ text: 'irm https://claude.ai/install.ps1 | iex' }]);
     // The doctor in the terminal says the same of it, not that it is missing with a command to install it.
-    assert.deepEqual(cliChecks(report.clis.claude, report.clis.codex, report.messages), [{ level: 'warn', label: 'Claude Code', detail: said?.text }]);
+    assert.deepEqual(cliChecks(report.clis.claude, report.clis.codex, report.messages), [{ level: 'warn', label: 'Claude Code', detail: said?.text, steps: said?.steps }]);
     // With no other CLI nothing can start, and that is said too: without the command that installs what is installed.
     const nothing = report.messages.find((m) => m.id === 'ENV_NO_CLI');
-    assert.deepEqual([nothing?.level, nothing?.command], ['error', undefined], JSON.stringify(nothing));
+    assert.deepEqual([nothing?.level, nothing?.command, nothing?.steps], ['error', undefined, undefined], JSON.stringify(nothing));
     assert.deepEqual(noCliCheck(report.messages), [{ level: 'error', label: 'CLI', detail: nothing?.text }]);
-    // Where no CLI is there at all, the command is what helps, in the page and in the terminal.
-    const bare = await new EnvService(dir, undefined, undefined, path.join(dir, 'empty'), app).report(true);
-    assert.equal(bare.messages.find((m) => m.id === 'ENV_NO_CLI')?.command, 'npm i -g @anthropic-ai/claude-code');
-    assert.deepEqual(noCliCheck(bare.messages), [{ level: 'error', label: 'CLI', detail: nothing?.text, command: 'npm i -g @anthropic-ai/claude-code' }]);
+    // Where no CLI is there at all, installing one is what helps, in the page and in the terminal.
+    const bare = (await new EnvService(dir, undefined, undefined, path.join(dir, 'empty'), app).report(true)).messages.find((m) => m.id === 'ENV_NO_CLI');
+    assert.equal(bare?.command, 'irm https://claude.ai/install.ps1 | iex');
+    assert.deepEqual(noCliCheck(bare ? [bare] : []), [{ level: 'error', label: 'CLI', detail: nothing?.text, steps: bare?.steps }]);
     assert.deepEqual(noCliCheck(report.messages.filter((m) => m.id !== 'ENV_NO_CLI')), [], 'said only when the environment check says it');
   } finally {
     rmSync(dir, { recursive: true, force: true });

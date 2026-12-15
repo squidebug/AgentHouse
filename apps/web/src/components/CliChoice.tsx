@@ -2,7 +2,7 @@ import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, FormCon
 import { useEffect, useState, type ReactNode } from 'react';
 import type { CliStatus, EnvReport, Vendor } from '@agenthouse/protocol';
 import { api } from '../api/client';
-import { chosenPath, CUSTOM, firstOnPath, initialChoice, missingLabel, SHELL } from '../cli-choice';
+import { chosenPath, CUSTOM, firstOnPath, initialChoice, installChoice, missingLabel, offChoice, SHELL } from '../cli-choice';
 import { t } from '../strings';
 import { FONT_MONO } from '../theme/theme';
 import { v } from '../theme/tokens';
@@ -10,7 +10,7 @@ import { PathText } from './PathText';
 
 const VENDORS = ['claude', 'codex'] as const;
 
-/** Each CLI: the version it runs (or why none), the file, and 변경. */
+/** Each CLI: the version it runs (or why none), the file (the one that runs, or one found off PATH that does not), and 변경. */
 export function CliRows({ env, onChange }: { env: EnvReport; onChange: (vendor: Vendor) => void }) {
   return (
     <>
@@ -18,7 +18,7 @@ export function CliRows({ env, onChange }: { env: EnvReport; onChange: (vendor: 
         const status = env.clis[vendor];
         const install = status.selected === null ? undefined : status.installs[status.selected];
         const state = status.chosenError ? t.chosenUnusable : install ? [install.version ?? '?', status.chosen ? t.chosen : null].filter(Boolean).join(' · ') : missingLabel(env, vendor);
-        const file = status.chosenError ? status.chosen : install?.shim;
+        const file = status.chosenError ? status.chosen : (install?.shim ?? status.offPath[0]);
         return (
           // One line: the CLI, what runs of it, and the file at the end of the space left (its start cut when long).
           <Box key={vendor} sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 32 }}>
@@ -55,7 +55,7 @@ function Choice({ value, label, detail }: { value: string; label: string; detail
   );
 }
 
-/** Picks the executable a CLI runs: the shell's, another on PATH, or a file typed in; the server runs it to check before saving. */
+/** Picks the executable a CLI runs: the shell's, another on PATH, one found off PATH, or a file typed in; the server runs it to check before saving. */
 export function CliDialog({ status, onClose, onSaved }: { status: CliStatus | null; onClose: () => void; onSaved: () => void }) {
   const [value, setValue] = useState(SHELL);
   const [custom, setCustom] = useState('');
@@ -95,7 +95,10 @@ export function CliDialog({ status, onClose, onSaved }: { status: CliStatus | nu
         <RadioGroup value={value} onChange={(event) => setValue(event.target.value)} aria-label={`${name} ${t.executable}`}>
           <Choice value={SHELL} label={t.shellDefault} detail={first ? `${first.version ?? '?'} · ${first.shim}` : t.none} />
           {others.map(({ install, index }) => (
-            <Choice key={index} value={`install:${index}`} label={install.version ?? '?'} detail={install.shim} />
+            <Choice key={index} value={installChoice(index)} label={install.version ?? '?'} detail={install.shim} />
+          ))}
+          {status.offPath.map((file, index) => (
+            <Choice key={file} value={offChoice(index)} label={t.offPath} detail={file} />
           ))}
           <Choice value={CUSTOM} label={t.chooseFile} />
         </RadioGroup>

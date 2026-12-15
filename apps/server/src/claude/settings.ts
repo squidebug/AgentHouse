@@ -38,17 +38,26 @@ function managedSettingsFiles(): string[] {
   return files;
 }
 
+/** What keeps Claude's hooks away: whose setting it is, the file that has it and its name there. */
+export interface HookBlocker {
+  by: 'managed' | 'user';
+  file: string;
+  key: 'disableAllHooks' | 'allowManagedHooksOnly';
+}
+
 /**
  * Why Claude would not run AgentHouse's hooks and status line: managed policy
  * (`disableAllHooks`, `allowManagedHooksOnly`) or the user's own
  * `disableAllHooks`. The terminal works either way; only status and usage go.
  */
-export function claudeHookBlocker(env: NodeJS.ProcessEnv = process.env): 'managed' | 'user' | null {
+export function claudeHookBlocker(env: NodeJS.ProcessEnv = process.env): HookBlocker | null {
   for (const file of managedSettingsFiles()) {
     const settings = readSettings(file);
-    if (settings?.disableAllHooks === true || settings?.allowManagedHooksOnly === true) return 'managed';
+    if (settings?.disableAllHooks === true) return { by: 'managed', file, key: 'disableAllHooks' };
+    if (settings?.allowManagedHooksOnly === true) return { by: 'managed', file, key: 'allowManagedHooksOnly' };
   }
-  return readSettings(path.join(claudeConfigDir(env), 'settings.json'))?.disableAllHooks === true ? 'user' : null;
+  const file = path.join(claudeConfigDir(env), 'settings.json');
+  return readSettings(file)?.disableAllHooks === true ? { by: 'user', file, key: 'disableAllHooks' } : null;
 }
 
 const PROXY_VARS = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY'];

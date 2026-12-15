@@ -347,6 +347,11 @@ export interface CliStatus {
   chosen: string | null;
   /** Why the chosen executable cannot run (gone, not a program): nothing launches until it is chosen again. */
   chosenError?: string;
+  /**
+   * Files of this CLI where its installers put it, in folders PATH does not lead to. None of them
+   * runs unless the user chooses it: a shell would not find it either.
+   */
+  offPath: string[];
 }
 
 /** A model a CLI offers for a new session, as that CLI names it. */
@@ -371,11 +376,26 @@ export interface ChooseCliRequest {
 
 export type EnvLevel = 'error' | 'warn' | 'info';
 
+/** What a step has in letters, to copy: a command to run, or the file it names. `label` tells it from the others where a step has a choice of them. */
+export interface EnvCode {
+  text: string;
+  label?: string;
+}
+
+/** One thing to do about what the environment check found. */
+export interface EnvStep {
+  text: string;
+  code?: EnvCode[];
+}
+
 export interface EnvMessage {
   id: string;
   level: EnvLevel;
   text: string;
+  /** The command that helps, for where there is room for one line: the first to run of `steps`. */
   command?: string;
+  /** What to do about it, in order. One step alone is a line, not a list. */
+  steps?: EnvStep[];
 }
 
 export interface EnvReport {

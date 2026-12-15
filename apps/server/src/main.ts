@@ -83,7 +83,7 @@ async function main(): Promise<void> {
     return;
   }
   if (args.doctor) {
-    process.exitCode = await doctor({ stateDir: defaultStateDir(), port: DEFAULT_PORT, stopCommand: 'pnpm stop', installCommand: 'pnpm install', json: args.json });
+    process.exitCode = await doctor({ stateDir: defaultStateDir(), port: DEFAULT_PORT, stopCommand: 'pnpm stop', startCommand: 'pnpm start', installCommand: 'pnpm install', json: args.json });
     return;
   }
   const here = path.dirname(fileURLToPath(import.meta.url));

@@ -15,10 +15,11 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { CLAUDE_PERMISSION_MODES, type CliModel, type EnvReport, type SessionInfo, type ThemeMode, type Vendor } from '@agenthouse/protocol';
 import { api, RequestError } from '../api/client';
-import { launchChoices, launchedKey, missingLabel, permissionName } from '../cli-choice';
+import { launchChoices, launchedKey, missingLabel, missingSteps, permissionName } from '../cli-choice';
 import { t } from '../strings';
 import { v } from '../theme/tokens';
 import { CopyCommand } from './CopyCommand';
+import { EnvSteps } from './EnvSteps';
 
 interface Props {
   open: boolean;
@@ -102,7 +103,8 @@ export function LaunchDialog({ open, env, folders, mode, onClose, onLaunched }: 
   const modes: readonly string[] = vendor === 'claude' ? CLAUDE_PERMISSION_MODES : listed.of === codex ? listed.modes : [];
   const chosenMode = modes.includes(permissionMode) ? permissionMode : '';
   const missing = env !== null && !installed(env, vendor);
-  const missingCommand = env?.messages.find((m) => m.id === `ENV_${vendor.toUpperCase()}_MISSING` || m.id === 'ENV_NO_CLI')?.command;
+  // What to do so that it can start, as the environment check says it.
+  const toDo = missing ? missingSteps(env, vendor) : [];
 
   const submit = async () => {
     setBusy(true);
@@ -174,7 +176,7 @@ export function LaunchDialog({ open, env, folders, mode, onClose, onLaunched }: 
             );
           })}
         </ToggleButtonGroup>
-        {missing && missingCommand && <CopyCommand command={missingCommand} />}
+        {toDo.length > 0 && <EnvSteps steps={toDo} />}
 
         <TextField label={t.title} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={cwd.split(/[\\/]/).filter(Boolean).pop() ?? ''} size="small" />
         <Autocomplete

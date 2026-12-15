@@ -43,6 +43,11 @@ export interface ServerOptions {
    * the folders of its stand-ins, or none (''), so that it never runs the CLIs installed on the machine.
    */
   cliPath?: string;
+  /**
+   * Where a CLI is looked for that PATH does not lead to, by default where its installers put it. A
+   * check that names `cliPath` names these too, or has none.
+   */
+  cliFolders?: readonly string[];
   /** The Node the environment check takes this server to run on: its own, unless a check says the desktop app's. */
   runtime?: Runtime;
   /** How the user ends the session host, for the environment check (default `pnpm stop`); null in the desktop app, whose tray does it. */
@@ -129,10 +134,13 @@ export async function createAgentHouseServer(options: ServerOptions): Promise<Ag
       },
       stateDir: host.stateDir,
       stopCommand: options.stopCommand === undefined ? 'pnpm stop' : options.stopCommand,
+      startCommand,
     },
     host.stateDir,
     options.cliPath,
     options.runtime,
+    undefined,
+    options.cliFolders,
   );
   const manager = new SessionManager({
     env,

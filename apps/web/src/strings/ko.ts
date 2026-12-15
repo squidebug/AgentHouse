@@ -98,6 +98,7 @@ export const ko = {
   issue: {
     noCli: 'Claude Code 또는 Codex 필요',
     fileUnusable: (cli: string) => `${cli} 실행 파일을 쓸 수 없음`,
+    offPath: (cli: string) => `${cli}가 PATH 밖에 있음`,
     loggedOut: (cli: string) => `${cli} 로그인 필요`,
     hooksBlocked: 'hook 막힘 · 관리 정책',
     hooksOff: 'hook 꺼짐 · disableAllHooks',
@@ -121,6 +122,7 @@ export const ko = {
   default: '기본값',
   notInstalled: '설치 필요',
   needsNode: 'node 필요',
+  offPath: 'PATH 밖',
   noIssues: '문제 없음',
   sentTo: (n: number) => `${n}개 세션에 보냄`,
   delegatedTo: (n: number) => `${n}개 세션에 위임`,

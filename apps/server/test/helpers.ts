@@ -65,11 +65,15 @@ export interface TestServer extends AgentHouseServer {
 /**
  * A web server and a session host of its own, both in this process. close() ends both.
  * `claudeSessions` stands in for Claude Code's own list of sessions, and `cliPath` names the folders
- * a stand-in CLI is in; without them nothing is asked and no CLI is found (`noRealCli`). `startCommand`
- * is what the server tells a page that is not logged in to run, or null as the desktop app has it, and
- * `runtime` is the Node its environment check takes it to run on, when that is to be the desktop app's.
+ * a stand-in CLI is in; without them nothing is asked and no CLI is found (`noRealCli`). `cliFolders`
+ * names the folders an installer is to have put a CLI in, off that PATH: none unless a test says so.
+ * `startCommand` is what the server tells a page that is not logged in to run, or null as the desktop
+ * app has it, and `runtime` is the Node its environment check takes it to run on, when that is to be
+ * the desktop app's.
  */
-export async function startServer(options: { claudeSessions?: () => Promise<unknown>; cliPath?: string; startCommand?: string | null; runtime?: Runtime } = {}): Promise<TestServer> {
+export async function startServer(
+  options: { claudeSessions?: () => Promise<unknown>; cliPath?: string; cliFolders?: readonly string[]; startCommand?: string | null; runtime?: Runtime } = {},
+): Promise<TestServer> {
   const stateDir = await tempStateDir();
   const host = await createSessionHost({ stateDir, idleExitMs: null });
   const client = await HostClient.connect({ stateDir, spawn: false });
@@ -195,18 +199,18 @@ const launchedFile = (bin: string) => path.join(bin, 'launched.json');
 /**
  * A stand-in Claude Code installed in `bin` the way npm does (a .cmd shim to a
  * script on Windows, an executable elsewhere). It answers `--version` and
- * `auth status --json` as the real one does; returns the file to run. Started
- * as a session (with the settings a launch gives it) it does nothing and stays
- * until it is ended: what it was launched with can be looked at meanwhile. Its
- * settings are in the state folder; what only the program itself sees, it
- * writes down first (`launchedWith`).
+ * `auth status --json` as the real one does, logged in unless told otherwise;
+ * returns the file to run. Started as a session (with the settings a launch
+ * gives it) it does nothing and stays until it is ended: what it was launched
+ * with can be looked at meanwhile. Its settings are in the state folder; what
+ * only the program itself sees, it writes down first (`launchedWith`).
  */
-export function installFakeClaude(bin: string, version = '9.9.9'): string {
+export function installFakeClaude(bin: string, version = '9.9.9', loggedIn = true): string {
   const source = [
     '#!/usr/bin/env node',
     "const args = process.argv.slice(2).join(' ');",
     `if (args === '--version') console.log('${version} (Claude Code)');`,
-    "else if (args === 'auth status --json') console.log(JSON.stringify({ loggedIn: true }));",
+    `else if (args === 'auth status --json') console.log(JSON.stringify({ loggedIn: ${loggedIn} }));`,
     "else if (process.argv.includes('--settings')) {",
     // The names of its variables only: their values are the developer's, but for PATH, which a test reads.
     `  require('node:fs').writeFileSync(${JSON.stringify(launchedFile(bin))}, JSON.stringify({ args: process.argv.slice(2), env: Object.keys(process.env), path: process.env.PATH || process.env.Path || '' }));`,

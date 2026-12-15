@@ -7,6 +7,7 @@ import { t } from '../strings';
 import { motion, v } from '../theme/tokens';
 import { CliDialog } from './CliChoice';
 import { CopyCommand } from './CopyCommand';
+import { EnvSteps } from './EnvSteps';
 
 // Long enough to read as a step of its own rather than a flicker; a check the server keeps answers at once.
 const MIN_MS = 700;
@@ -55,25 +56,39 @@ function rememberPassed(messages: EnvMessage[]): void {
   }
 }
 
-/** An issue in one line, a card with the corners of a copyable command's block: what is wrong, and on the right what fixes it. */
-function IssueLine({ message, onChange }: { message: EnvMessage; onChange: (vendor: Vendor) => void }) {
+/**
+ * An issue as a card with the corners of a copyable command's block: at its head what is wrong, in
+ * a line, with 변경 where that is what fixes it, and under that what to do about it, in order. An
+ * issue that comes with one command and no steps has that command at the end of its line.
+ */
+function IssueCard({ message, onChange }: { message: EnvMessage; onChange: (vendor: Vendor) => void }) {
   const { label, vendor, change } = describeIssue(message);
+  const steps = message.steps ?? [];
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minHeight: 48, pl: 2, pr: 1, borderRadius: '8px', bgcolor: v.surface, boxShadow: v.shadow1 }}>
-      <Box component="span" aria-hidden sx={{ flex: 'none', width: 8, height: 8, borderRadius: '50%', bgcolor: LEVEL_COLOR[message.level] }} />
-      <Tooltip title={message.text} placement="top">
-        <Typography sx={{ flex: 1, minWidth: 0, fontSize: 14, py: 1.25 }}>{label}</Typography>
-      </Tooltip>
-      {change && vendor ? (
-        <Button size="small" onClick={() => onChange(vendor)} aria-label={`${t.vendorName[vendor]} ${t.executable} ${t.change}`} sx={{ flex: 'none', borderRadius: '8px', px: 1.5 }}>
-          {t.change}
-        </Button>
-      ) : (
-        message.command && (
-          <Box sx={{ flex: 'none', maxWidth: '55%' }}>
-            <CopyCommand command={message.command} plain />
-          </Box>
-        )
+    <Box sx={{ borderRadius: '8px', bgcolor: v.surface, boxShadow: v.shadow1 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, minHeight: 48, pl: 2, pr: 1 }}>
+        <Box component="span" aria-hidden sx={{ flex: 'none', width: 8, height: 8, borderRadius: '50%', bgcolor: LEVEL_COLOR[message.level] }} />
+        <Tooltip title={message.text} placement="top">
+          <Typography sx={{ flex: 1, minWidth: 0, fontSize: 14, py: 1.25 }}>{label}</Typography>
+        </Tooltip>
+        {change && vendor ? (
+          <Button size="small" onClick={() => onChange(vendor)} aria-label={`${t.vendorName[vendor]} ${t.executable} ${t.change}`} sx={{ flex: 'none', borderRadius: '8px', px: 1.5 }}>
+            {t.change}
+          </Button>
+        ) : (
+          !steps.length &&
+          message.command && (
+            <Box sx={{ flex: 'none', maxWidth: '55%' }}>
+              <CopyCommand command={message.command} plain />
+            </Box>
+          )
+        )}
+      </Box>
+      {/* Under the label, from where its words begin: past the mark and the room after it. */}
+      {steps.length > 0 && (
+        <Box sx={{ pl: '36px', pr: 2, pb: 1.75 }}>
+          <EnvSteps steps={steps} />
+        </Box>
       )}
     </Box>
   );
@@ -106,7 +121,7 @@ function QuietButton({ children, onClick, primary = false }: { children: ReactNo
  * What the page shows first: nothing but a loading bar while the environment is
  * checked, then the workspace. When something is wrong (an error, or a warning
  * the user has not gone on past before) it stays on the same blank page and
- * says what, a line each, with the fix. Once per tab: a reload goes straight to
+ * says what, a card each, with what to do about it. Once per tab: a reload goes straight to
  * the workspace, where the environment check at the top marks what is wrong.
  */
 export function StartupCheck({ children }: { children: ReactNode }) {
@@ -164,7 +179,7 @@ export function StartupCheck({ children }: { children: ReactNode }) {
           <>
             <Box sx={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
               {startupIssues(phase.env).map((message) => (
-                <IssueLine key={message.id} message={message} onChange={setChoosing} />
+                <IssueCard key={message.id} message={message} onChange={setChoosing} />
               ))}
             </Box>
             <Box sx={{ display: 'flex', gap: 1.5 }}>

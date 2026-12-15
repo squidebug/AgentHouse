@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CLAUDE_EFFORTS, CLAUDE_MODEL_ALIASES, CLAUDE_PERMISSION_MODES, VENDOR_NAMES, type CliInstall, type CliModel, type CliStatus, type EnvMessage, type EnvReport, type Vendor } from '@agenthouse/protocol';
-import { claudeHookBlocker } from '../claude/settings';
+import { claudeHookBlocker, type HookBlocker } from '../claude/settings';
 import { codexPermissionModes } from '../codex/permissions';
 import { STATE_REPORT_SINCE } from '../codex/versions';
 import { hostBuildId } from '../shared/build';
@@ -10,23 +10,14 @@ import type { Runtime } from '../shared/own-node';
 import { versionAtLeast } from '../shared/version';
 import { readAppSettings, writeAppSettings } from './app-settings';
 import { claudeLoggedIn, codexLoggedIn, codexModels, detectVersion, identify } from './cli/probe';
-import { installKey, needsNode, resolveChosen, resolveCli, type ResolvedCommand, type Where } from './cli/resolve';
+import { installFolders, installKey, needsNode, outsidePath, resolveChosen, resolveCli, type ResolvedCommand, type Where } from './cli/resolve';
+import { codexUpdateSteps, hookSteps, hostSteps, installCommand, loginCommand, loginSteps, missingSteps, needsNodeSteps, noCliSteps, nothingSteps, offPathSteps, oldNodeSteps, severalSteps, unusableSteps, type Reader, type Restart } from './env-steps';
 import { olderHosts } from './host-client';
 import { Told, words, type Lang, type Words } from './words';
 
 const CACHE_MS = 60_000;
 // Node lines whose security support has ended (as of 2026-11).
 const EOL_MAJORS = new Set([18, 19, 20, 21, 23, 25]);
-
-export const INSTALL_COMMAND: Record<Vendor, string> = {
-  claude: 'npm i -g @anthropic-ai/claude-code',
-  codex: 'npm i -g @openai/codex',
-};
-
-export const LOGIN_COMMAND: Record<Vendor, string> = {
-  claude: 'claude auth login',
-  codex: 'codex login',
-};
 
 function windowsBuild(): number | null {
   if (process.platform !== 'win32') return null;
@@ -61,8 +52,10 @@ const spoken = ({ chosenError, needsNode: _, ...status }: Probed, lang: Lang): C
  * user's shell runs), then the file the user chose if it is not one of them.
  * The chosen one is launched; one that cannot run launches nothing.
  * `where` is the PATH they are looked for on, and the runtime that asks.
+ * `folders` are where an installer puts the CLI: a file of it there that PATH does not lead to, and
+ * that is not the one that runs, is told and not run (`offPath`).
  */
-async function probeCli(vendor: Vendor, chosen: string | null, where: Required<Where>): Promise<Probed> {
+async function probeCli(vendor: Vendor, chosen: string | null, where: Required<Where>, folders: readonly string[]): Promise<Probed> {
   const onPath = resolveCli(vendor, where);
   const found: Array<ResolvedCommand & { onPath: boolean }> = onPath.installs.map((r) => ({ ...r, onPath: true }));
   let selected: number | null = found.length ? 0 : null;
@@ -84,7 +77,12 @@ async function probeCli(vendor: Vendor, chosen: string | null, where: Required<W
   let loggedIn: boolean | null = null;
   const launched = selected === null ? undefined : installs[selected];
   if (launched) loggedIn = vendor === 'claude' ? await claudeLoggedIn(launched) : await codexLoggedIn(launched);
-  return { vendor, installs, selected, loggedIn, chosen, ...(chosenError ? { chosenError } : {}), ...(!found.length && onPath.nodeless ? { needsNode: true } : {}) };
+  const listed = new Set(found.map(installKey));
+  const offPath = outsidePath(vendor, folders, where.env).filter((file) => {
+    const resolved = resolveChosen(file, where);
+    return resolved !== null && !listed.has(installKey(resolved));
+  });
+  return { vendor, installs, selected, loggedIn, chosen, offPath, ...(chosenError ? { chosenError } : {}), ...(!found.length && onPath.nodeless ? { needsNode: true } : {}) };
 }
 
 /**
@@ -95,42 +93,76 @@ export const needsNodeText = (vendor: Vendor): Words =>
   words(`${VENDOR_NAMES[vendor]}가 Node.js 스크립트로 설치되어 있는데, 실행할 node를 찾지 못했습니다.`, `${VENDOR_NAMES[vendor]} is installed as a Node.js script, and no node was found to run it.`);
 
 /**
+ * A CLI that lies where its installer put it, in a folder PATH does not lead to: it is told, with
+ * its file, and not run. Said in these words wherever it is said, as the one above is.
+ */
+export const offPathText = (vendor: Vendor): Words =>
+  words(`${VENDOR_NAMES[vendor]}가 PATH 밖에 설치되어 있어 쓰지 않습니다.`, `${VENDOR_NAMES[vendor]} is installed outside PATH and is not used.`);
+
+/**
  * Why Claude would not run AgentHouse's hooks (status, usage): a managed policy, or the user's own
  * setting. Nothing else keeps them away: the relay has a command line for whichever shell Claude
  * runs it with, on whichever Node (`relayCommand`).
  */
-type HookBlocker = ReturnType<typeof claudeHookBlocker>;
+type Blocker = HookBlocker | null;
 
 /** What a look at the machine found: the facts of a report, and what keeps Claude's hooks from running, if anything does. */
 interface Found {
   facts: Facts;
-  blocker: HookBlocker;
+  blocker: Blocker;
 }
 
-function messagesFor(report: Facts, blocker: HookBlocker, lang: Lang): EnvMessage[] {
+/** What is said of the machine, each with what to do about it (`env-steps.ts`), for whoever reads it. */
+function messagesFor(report: Facts, blocker: Blocker, reader: Reader): EnvMessage[] {
   const messages: EnvMessage[] = [];
+  const { lang } = reader;
   const say = (ko: string, en: string) => (lang === 'en' ? en : ko);
   const { claude, codex } = report.clis;
 
   if (!claude.installs.length && !codex.installs.length) {
-    // The command installs a CLI. It is not what helps where one is installed, as a script that no node here can run.
-    const installed = claude.needsNode || codex.needsNode;
-    messages.push({ id: 'ENV_NO_CLI', level: 'error', text: say('Claude Code 또는 Codex CLI가 필요합니다.', 'Claude Code or the Codex CLI is needed.'), ...(installed ? {} : { command: INSTALL_COMMAND.claude }) });
+    // Installing is what helps where neither is anywhere. One that is there and cannot start (a script
+    // with no node to run it, a file off PATH) has its own message below, which says what does.
+    const there = [claude, codex].some((status) => status.needsNode || status.offPath.length);
+    messages.push({
+      id: 'ENV_NO_CLI',
+      level: 'error',
+      text: say('Claude Code 또는 Codex CLI가 필요합니다.', 'Claude Code or the Codex CLI is needed.'),
+      ...(there ? {} : { command: installCommand('claude'), steps: noCliSteps(reader) }),
+    });
   }
   for (const status of [claude, codex]) {
     const name = VENDOR_NAMES[status.vendor];
     const id = status.vendor.toUpperCase();
     if (status.chosenError) {
       // The file itself shows in the CLI's row, next to 변경.
-      messages.push({ id: `ENV_${id}_CHOSEN_UNUSABLE`, level: 'error', text: say(`지정한 ${name} 실행 파일을 쓸 수 없습니다. ${status.chosenError.ko}`, `The file chosen for ${name} cannot be used. ${status.chosenError.en}`) });
+      messages.push({
+        id: `ENV_${id}_CHOSEN_UNUSABLE`,
+        level: 'error',
+        text: say(`지정한 ${name} 실행 파일을 쓸 수 없습니다. ${status.chosenError.ko}`, `The file chosen for ${name} cannot be used. ${status.chosenError.en}`),
+        steps: unusableSteps(reader),
+      });
       continue;
     }
     if (!status.installs.length) {
-      if (status.needsNode) {
-        // Only the desktop app's own Node can come here: a node of the user's runs the script itself.
-        messages.push({ id: `ENV_${id}_NEEDS_NODE`, level: 'warn', text: needsNodeText(status.vendor)[lang] });
-      } else if (claude.installs.length || codex.installs.length) {
-        messages.push({ id: `ENV_${id}_MISSING`, level: 'info', text: say(`${name}가 설치되어 있지 않습니다.`, `${name} is not installed.`), command: INSTALL_COMMAND[status.vendor] });
+      // Only the desktop app's own Node can come here: a node of the user's runs the script itself.
+      if (status.needsNode) messages.push({ id: `ENV_${id}_NEEDS_NODE`, level: 'warn', text: needsNodeText(status.vendor)[lang], steps: needsNodeSteps(status.vendor, reader) });
+      if (status.offPath.length) {
+        // Told with its file, and not run: a shell would not find it either, and which install runs is the user's to say.
+        // A note while the other CLI starts, as one that is not installed is; with nothing to start, it is what to see to.
+        messages.push({
+          id: `ENV_${id}_OFF_PATH`,
+          level: claude.installs.length || codex.installs.length ? 'info' : 'warn',
+          text: offPathText(status.vendor)[lang],
+          steps: offPathSteps(status.offPath, reader),
+        });
+      } else if (!status.needsNode && (claude.installs.length || codex.installs.length)) {
+        messages.push({
+          id: `ENV_${id}_MISSING`,
+          level: 'info',
+          text: say(`${name}가 설치되어 있지 않습니다.`, `${name} is not installed.`),
+          command: installCommand(status.vendor),
+          steps: missingSteps(status.vendor, reader),
+        });
       }
       continue;
     }
@@ -138,24 +170,42 @@ function messagesFor(report: Facts, blocker: HookBlocker, lang: Lang): EnvMessag
     // A file the user chose is the one they meant; the others are not worth a word.
     if (status.installs.length > 1 && selected && !status.chosen) {
       messages.push({
-        id: `ENV_${status.vendor.toUpperCase()}_MULTIPLE_INSTALLS`,
+        id: `ENV_${id}_MULTIPLE_INSTALLS`,
         level: 'info',
         text: say(
           `${name}가 ${status.installs.length}곳에 설치되어 있습니다. 셸이 실행하는 버전(${selected.version ?? '미확인'})을 사용합니다.`,
           `${name} is installed in ${status.installs.length} places. The one your shell runs (${selected.version ?? 'version unknown'}) is used.`,
         ),
+        steps: severalSteps(reader),
       });
     }
     if (status.loggedIn === false) {
-      messages.push({ id: `ENV_${status.vendor.toUpperCase()}_NOT_LOGGED_IN`, level: 'warn', text: say(`${name}에 로그인되어 있지 않습니다.`, `${name} is not logged in.`), command: LOGIN_COMMAND[status.vendor] });
+      // The command names the file that runs: a chosen one that PATH does not lead to is no `claude` to a shell.
+      messages.push({
+        id: `ENV_${id}_NOT_LOGGED_IN`,
+        level: 'warn',
+        text: say(`${name}에 로그인되어 있지 않습니다.`, `${name} is not logged in.`),
+        command: loginCommand(status.vendor, selected),
+        steps: loginSteps(status.vendor, selected, reader),
+      });
     }
   }
-  if (claude.installs.length) {
-    if (blocker === 'managed') {
-      messages.push({ id: 'ENV_CLAUDE_HOOKS_BLOCKED', level: 'warn', text: say('관리 정책이 hook을 막고 있어 Claude 상태와 사용량을 볼 수 없습니다. 터미널은 그대로 쓸 수 있습니다.', "A managed policy blocks hooks, so Claude's status and usage cannot be shown. The terminal works as it is.") });
-    } else if (blocker === 'user') {
-      messages.push({ id: 'ENV_CLAUDE_HOOKS_DISABLED', level: 'warn', text: say('Claude 설정의 disableAllHooks 때문에 상태와 사용량을 볼 수 없습니다. 터미널은 그대로 쓸 수 있습니다.', "disableAllHooks in Claude's settings keeps its status and usage from being shown. The terminal works as it is.") });
-    }
+  if (claude.installs.length && blocker) {
+    messages.push(
+      blocker.by === 'managed'
+        ? {
+            id: 'ENV_CLAUDE_HOOKS_BLOCKED',
+            level: 'warn',
+            text: say('관리 정책이 hook을 막고 있어 Claude 상태와 사용량을 볼 수 없습니다. 터미널은 그대로 쓸 수 있습니다.', "A managed policy blocks hooks, so Claude's status and usage cannot be shown. The terminal works as it is."),
+            steps: hookSteps(blocker, reader),
+          }
+        : {
+            id: 'ENV_CLAUDE_HOOKS_DISABLED',
+            level: 'warn',
+            text: say('Claude 설정의 disableAllHooks 때문에 상태와 사용량을 볼 수 없습니다. 터미널은 그대로 쓸 수 있습니다.', "disableAllHooks in Claude's settings keeps its status and usage from being shown. The terminal works as it is."),
+            steps: hookSteps(blocker, reader),
+          },
+    );
   }
   // The Codex that sessions run with, when it is one from before it told its terminal its state.
   const runs = codex.selected === null ? undefined : codex.installs[codex.selected];
@@ -165,10 +215,17 @@ function messagesFor(report: Facts, blocker: HookBlocker, lang: Lang): EnvMessag
       id: 'ENV_CODEX_NO_STATE',
       level: 'info',
       text: say(`Codex CLI ${runs.version} 버전은 상태를 알리지 않습니다. 상태와 승인 대기는 ${since}부터 보입니다.`, `Codex CLI ${runs.version} does not report its state. Status and approvals show from ${since} on.`),
+      steps: codexUpdateSteps(runs, reader),
     });
   }
   if (report.node.eol) {
-    messages.push({ id: 'ENV_NODE_EOL', level: 'info', text: say(`Node.js ${report.node.major}은 보안 지원이 끝난 버전입니다.`, `Node.js ${report.node.major} no longer gets security fixes.`) });
+    messages.push({
+      id: 'ENV_NODE_EOL',
+      level: 'info',
+      text: say(`Node.js ${report.node.major}은 보안 지원이 끝난 버전입니다.`, `Node.js ${report.node.major} no longer gets security fixes.`),
+      // The desktop app's own Node is not the user's to change.
+      ...(report.node.electron ? {} : { steps: oldNodeSteps(reader) }),
+    });
   }
   return messages;
 }
@@ -180,29 +237,36 @@ export interface HostFacts {
   stateDir: string;
   /** How the user ends the host: `pnpm stop`, or `pnpm dev:stop` in development; null in the desktop app, whose tray ends everything. */
   stopCommand: string | null;
+  /** How the user starts AgentHouse again after that, where a command does it and whoever asks knows it. */
+  startCommand?: string | null;
 }
+
+/** How AgentHouse ends and starts for whoever is told of this host: by its commands, or from the tray. */
+const restartOf = (host: HostFacts): Restart => (host.stopCommand ? { stop: host.stopCommand, ...(host.startCommand ? { start: host.startCommand } : {}) } : 'tray');
 
 /** Checks that must be current on every report and are quick: the session host. */
 export async function hostMessages(host: HostFacts, lang: Lang = 'ko'): Promise<EnvMessage[]> {
   const messages: EnvMessage[] = [];
   const say = (ko: string, en: string) => (lang === 'en' ? en : ko);
-  // How to end it: a command to copy, or in the desktop app a word on where that is done.
+  const reader: Reader = { lang, restart: restartOf(host) };
+  // The command that ends it, where there is one: in the desktop app the steps say where that is done.
   const how = host.stopCommand ? { command: host.stopCommand } : {};
-  const inApp = host.stopCommand ? '' : say(' 트레이 메뉴에서 모두 끝낸 뒤 다시 여세요.', ' End everything from the tray menu, then open AgentHouse again.');
   if (host.build !== hostBuildId()) {
     messages.push({
       id: 'ENV_HOST_OUTDATED',
       level: 'warn',
-      text: say('세션 호스트가 이전 코드로 실행 중입니다. 다시 시작하면 새 코드가 적용되고 실행 중인 세션은 끝납니다.', 'The session host runs older code. Restarting it applies the new code and ends the running sessions.') + inApp,
+      text: say('세션 호스트가 이전 코드로 실행 중입니다. 다시 시작하면 새 코드가 적용되고 실행 중인 세션은 끝납니다.', 'The session host runs older code. Restarting it applies the new code and ends the running sessions.'),
       ...how,
+      steps: hostSteps('own', reader),
     });
   }
   if (await olderHosts(host.stateDir)) {
     messages.push({
       id: 'ENV_HOST_OLDER_VERSION',
       level: 'warn',
-      text: say('이전 버전의 세션 호스트가 실행 중입니다. 그 세션은 여기에 보이지 않습니다.', 'A session host of an older version is running. Its sessions do not show here.') + inApp,
+      text: say('이전 버전의 세션 호스트가 실행 중입니다. 그 세션은 여기에 보이지 않습니다.', 'A session host of an older version is running. Its sessions do not show here.'),
       ...how,
+      steps: hostSteps('older', reader),
     });
   }
   return messages;
@@ -226,6 +290,11 @@ export class EnvService {
     private readonly runtime: Runtime = process,
     /** The time, by which a look at the machine is a minute old: a test has a clock of its own. */
     private readonly now: () => number = Date.now,
+    /**
+     * Where a CLI is looked for that PATH does not lead to: where its installers put it. A check that
+     * names its own PATH names these too, or none: the developer's own installs lie in the real ones.
+     */
+    private readonly folders: readonly string[] = searchPath === undefined ? installFolders() : [],
   ) {}
 
   /** Where a CLI, and a node for one that is a script, are looked for. */
@@ -237,8 +306,13 @@ export class EnvService {
   async report(refresh = false, lang: Lang = 'ko'): Promise<EnvReport> {
     const { facts, blocker } = await this.found(refresh);
     const clis = { claude: spoken(facts.clis.claude, lang), codex: spoken(facts.clis.codex, lang) };
-    const messages = [...messagesFor(facts, blocker, lang), ...this.postedLostMessages(facts, lang), ...(this.host ? await hostMessages(this.host, lang) : [])];
+    const messages = [...messagesFor(facts, blocker, this.reader(lang)), ...this.postedLostMessages(facts, lang), ...(this.host ? await hostMessages(this.host, lang) : [])];
     return { ...facts, clis, messages };
+  }
+
+  /** Who is told: the page of this server, by its commands or in the desktop app's window, or with no host a terminal (the doctor). */
+  private reader(lang: Lang): Reader {
+    return { lang, restart: this.host ? restartOf(this.host) : null };
   }
 
   /**
@@ -251,7 +325,7 @@ export class EnvService {
     const version = claude.selected === null ? null : (claude.installs[claude.selected]?.version ?? null);
     if (!this.stateDir || version === null || readAppSettings(this.stateDir).postedHooksLost !== version) return [];
     const text = lang === 'en' ? `Claude Code ${version}: the hook events it was to send itself did not arrive, so they are taken through commands as before.` : `Claude Code ${version}: 직접 보낸 hook이 오지 않아 이전처럼 명령으로 받습니다.`;
-    return [{ id: 'ENV_CLAUDE_HOOKS_NOT_POSTED', level: 'info', text }];
+    return [{ id: 'ENV_CLAUDE_HOOKS_NOT_POSTED', level: 'info', text, steps: nothingSteps(this.reader(lang)) }];
   }
 
   async cli(vendor: Vendor, refresh = false, lang: Lang = 'ko'): Promise<CliStatus> {
@@ -341,7 +415,7 @@ export class EnvService {
     const major = Number(version.split('.')[0]);
     const chosen = this.stateDir ? readAppSettings(this.stateDir).cli : {};
     const where = this.where();
-    const [claude, codex] = await Promise.all([probeCli('claude', chosen.claude ?? null, where), probeCli('codex', chosen.codex ?? null, where)]);
+    const [claude, codex] = await Promise.all([probeCli('claude', chosen.claude ?? null, where, this.folders), probeCli('codex', chosen.codex ?? null, where, this.folders)]);
     const facts: Facts = {
       // The Node that runs the servers: a node of the user's, or the desktop app's own, which is Electron's.
       node: { version, major, supported: major >= 18, eol: EOL_MAJORS.has(major), ...(electron ? { electron } : {}) },
