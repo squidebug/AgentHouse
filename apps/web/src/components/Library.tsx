@@ -29,13 +29,13 @@ const footRow = {
   '&:hover': { bgcolor: v.hover, color: v.on },
 } as const;
 
-/** Which folder's: shown when sessions run in more than one. The user's own part is the same in each. */
-function FolderSwitch({ folders, cwd, onChange }: { folders: LibraryFolder[]; cwd: string; onChange: (cwd: string) => void }) {
+/** Which folder's (and which CLI's, where both run in one): shown when there is more than one. The user's own part is the same in each of a CLI. */
+function FolderSwitch({ folders, chosen, onChange }: { folders: LibraryFolder[]; chosen: string; onChange: (key: string) => void }) {
   return (
     <Box role="group" aria-label={t.folder} sx={{ ...switchTrack, flexWrap: 'wrap', alignSelf: 'flex-start', maxWidth: '100%' }}>
       {folders.map((folder) => (
-        <Tooltip key={folder.cwd} title={folder.cwd}>
-          <ButtonBase aria-pressed={folder.cwd === cwd} onClick={() => onChange(folder.cwd)} sx={{ minHeight: 28, px: '12px', fontSize: 12, fontWeight: 500, ...switchSide(folder.cwd === cwd) }}>
+        <Tooltip key={folder.key} title={folder.cwd}>
+          <ButtonBase aria-pressed={folder.key === chosen} onClick={() => onChange(folder.key)} sx={{ minHeight: 28, px: '12px', fontSize: 12, fontWeight: 500, ...switchSide(folder.key === chosen) }}>
             {folder.label}
           </ButtonBase>
         </Tooltip>
@@ -44,10 +44,10 @@ function FolderSwitch({ folders, cwd, onChange }: { folders: LibraryFolder[]; cw
   );
 }
 
-function LibraryWindow({ kind, folders, startCwd, onClose }: { kind: Kind; folders: LibraryFolder[]; startCwd: string | undefined; onClose: () => void }) {
-  const [cwd, setCwd] = useState(() => startFolder(folders, startCwd)?.cwd);
+function LibraryWindow({ kind, folders, start, onClose }: { kind: Kind; folders: LibraryFolder[]; start: Pick<SessionInfo, 'cwd' | 'vendor'> | undefined; onClose: () => void }) {
+  const [key, setKey] = useState(() => startFolder(folders, start?.cwd, start?.vendor)?.key);
   // The folder chosen, while it still has a session.
-  const folder = folders.find((candidate) => candidate.cwd === cwd) ?? folders[0];
+  const folder = folders.find((candidate) => candidate.key === key) ?? folders[0];
   const titleId = useId();
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth aria-labelledby={titleId}>
@@ -55,7 +55,7 @@ function LibraryWindow({ kind, folders, startCwd, onClose }: { kind: Kind; folde
         {TITLE[kind]}
       </DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, minHeight: 200 }}>
-        {folders.length > 1 && folder && <FolderSwitch folders={folders} cwd={folder.cwd} onChange={setCwd} />}
+        {folders.length > 1 && folder && <FolderSwitch folders={folders} chosen={folder.key} onChange={setKey} />}
         {folder && (kind === 'skills' ? <SkillsList key={folder.sessionId} sessionId={folder.sessionId} used={folder.used} /> : <MemoryList key={folder.sessionId} sessionId={folder.sessionId} />)}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
@@ -71,9 +71,9 @@ function LibraryWindow({ kind, folders, startCwd, onClose }: { kind: Kind; folde
  * Skills and memory, at the foot of the session tree: they are the user's and
  * a folder's, shared by every session and sub-agent there, so they have a
  * place of their own instead of a line in each session. Each opens a window
- * for the folder of the session the user is at.
+ * for the folder of the session the user is at, and that session's CLI.
  */
-export function LibraryButtons({ sessions, activeCwd }: { sessions: SessionInfo[]; activeCwd: string | undefined }) {
+export function LibraryButtons({ sessions, active }: { sessions: SessionInfo[]; active: Pick<SessionInfo, 'cwd' | 'vendor'> | undefined }) {
   const [shown, setShown] = useState<Kind | null>(null);
   const folders = libraryFolders(sessions);
   return (
@@ -90,7 +90,7 @@ export function LibraryButtons({ sessions, activeCwd }: { sessions: SessionInfo[
           );
         })}
       </Box>
-      {shown && folders.length > 0 && <LibraryWindow kind={shown} folders={folders} startCwd={activeCwd} onClose={() => setShown(null)} />}
+      {shown && folders.length > 0 && <LibraryWindow kind={shown} folders={folders} start={active} onClose={() => setShown(null)} />}
     </>
   );
 }

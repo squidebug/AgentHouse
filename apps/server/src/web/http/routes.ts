@@ -3,11 +3,14 @@
 // what it refuses. Who may ask at all (Host, login, Origin) is decided before a
 // request gets here, in server.ts.
 import type { IncomingMessage } from 'node:http';
+import os from 'node:os';
 import type { ApiError, Changes, CliModels, ComposeResult, SessionInfo, TextFile, UsageHistory } from '@agenthouse/protocol';
 import { memoryFiles } from '../../claude/memory';
 import { FileError, MAX_FILE_BYTES, readText, writeText } from '../../claude/notes';
 import { claudeConfigDir } from '../../claude/settings';
 import { skillFile, skillsOf } from '../../claude/skills';
+import { codexInstructionFiles, codexSkillFile, codexSkillsOf } from '../../codex/notes';
+import { codexHome } from '../../codex/rollout';
 import { HostRequestError } from '../../shared/host-protocol';
 import { LaunchError } from '../cli/launch';
 import type { Conversations } from '../conversations';
@@ -184,15 +187,23 @@ export function apiRoutes({ env, manager, conversations, delegations, changes, s
     if (!session) throw new HttpError(404, words('세션을 찾을 수 없습니다.', 'The session was not found.'));
     return session;
   };
-  // One of the project's or the user's own skills, and one of the files Claude reads into a session by
+  // The notes of a session's CLI, each kept its own way: Claude's in its config folder and the
+  // project's `.claude`, Codex's in its home folder, the user's `.agents` and the project's AGENTS.md
+  // and skill folders.
+  const notesOf = (session: SessionInfo) => {
+    if (session.vendor !== 'codex') return { skills: () => skillsOf(session, claudeConfigDir()), skill: (name: string) => skillFile(session.cwd, claudeConfigDir(), name), files: () => memoryFiles(session, claudeConfigDir()) };
+    const dirs = { home: codexHome(), user: os.homedir() };
+    return { skills: () => codexSkillsOf(session, dirs), skill: (name: string) => codexSkillFile(session.cwd, dirs, name), files: () => codexInstructionFiles(session, dirs) };
+  };
+  // One of the project's or the user's own skills, and one of the files the CLI reads into a session by
   // itself: looked up in the list as it is now. A request names a file of that list, never a path.
   const skillPath = async (params: { session: string; name: string }): Promise<string> => {
-    const file = await skillFile(sessionOf(params).cwd, claudeConfigDir(), params.name);
+    const file = await notesOf(sessionOf(params)).skill(params.name);
     if (!file) throw new HttpError(404, words('편집할 수 있는 스킬이 아닙니다.', 'Not a skill that can be edited.'));
     return file.path;
   };
   const memoryPath = async (params: { session: string; id: string }): Promise<string> => {
-    const file = (await memoryFiles(sessionOf(params), claudeConfigDir())).find((entry) => entry.id === params.id);
+    const file = (await notesOf(sessionOf(params)).files()).find((entry) => entry.id === params.id);
     if (!file) throw new HttpError(404, NOT_FOUND);
     return file.path;
   };
@@ -277,11 +288,11 @@ export function apiRoutes({ env, manager, conversations, delegations, changes, s
     }),
 
     // The skills its conversation was given, read from its transcript when asked for; one of them, to read and to save.
-    route('GET', '/api/sessions/:session/skills', async ({ params }) => ({ skills: await skillsOf(sessionOf(params), claudeConfigDir()) })),
+    route('GET', '/api/sessions/:session/skills', async ({ params }) => ({ skills: await notesOf(sessionOf(params)).skills() })),
     route('GET', '/api/sessions/:session/skills/:name', async ({ params }) => readText(await skillPath(params))),
     route('PUT', '/api/sessions/:session/skills/:name', async ({ params, body }) => save(await skillPath(params), body)),
-    // What Claude reads into the session by itself: the user's instructions and the project's memory notes.
-    route('GET', '/api/sessions/:session/memory', async ({ params }) => ({ files: await memoryFiles(sessionOf(params), claudeConfigDir()) })),
+    // What the CLI reads into the session by itself: the user's instructions and the project's (and Claude's memory notes).
+    route('GET', '/api/sessions/:session/memory', async ({ params }) => ({ files: await notesOf(sessionOf(params)).files() })),
     route('GET', '/api/sessions/:session/memory/:id', async ({ params }) => readText(await memoryPath(params))),
     route('PUT', '/api/sessions/:session/memory/:id', async ({ params, body }) => save(await memoryPath(params), body)),
   ];

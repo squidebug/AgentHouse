@@ -12,15 +12,32 @@ test("skills and memory are a folder's: one entry per folder, in the order the s
     session('b', '/home/me/web', { startedAt: 2 }),
     session('c', 'C:\\work\\api', { startedAt: 3, invoked: ['deploy', 'loop'] }),
     session('codex', '/home/me/other', { vendor: 'codex' }),
+    session('fake', '/home/me/test', { vendor: 'fake' }),
   ]);
   assert.deepEqual(
-    folders.map((f) => [f.cwd, f.label, f.sessionId, f.used]),
+    folders.map((f) => [f.cwd, f.cli, f.label, f.sessionId, f.used]),
     [
-      ['C:\\work\\api', 'api', 'c', ['loop', 'deploy']],
-      ['/home/me/web', 'web', 'b', []],
+      ['C:\\work\\api', 'claude', 'api', 'c', ['loop', 'deploy']],
+      ['/home/me/web', 'claude', 'web', 'b', []],
+      ['/home/me/other', 'codex', 'other', 'codex', []],
+      ['/home/me/test', 'claude', 'test', 'fake', []],
     ],
-    "a folder's latest session stands for it, what any of its sessions ran is used, and a CLI without skills has no entry",
+    "a folder's latest session stands for it, what any of its sessions ran is used, and Codex's folder is Codex's (the test double's is Claude's)",
   );
+});
+
+test('a folder both CLIs run in has an entry for each, named with the CLI', () => {
+  const folders = libraryFolders([session('claude', '/w/app', { startedAt: 1 }), session('codex', '/w/app', { vendor: 'codex', startedAt: 2 }), session('other', '/w/lib', { vendor: 'codex' })]);
+  assert.deepEqual(
+    folders.map((f) => [f.key, f.label, f.sessionId]),
+    [
+      ['claude:/w/app', 'app · Claude Code', 'claude'],
+      ['codex:/w/app', 'app · Codex CLI', 'codex'],
+      ['codex:/w/lib', 'lib', 'other'],
+    ],
+    "each CLI keeps its own notes: Claude's are not read through a Codex session, nor the other way round",
+  );
+  assert.equal(new Set(folders.map((f) => f.key)).size, folders.length, 'the keys tell them apart');
 });
 
 test('a folder is read through its latest session that has a conversation, when one has', () => {
@@ -39,4 +56,8 @@ test("the window opens on the folder of the session the user is at, else on the 
   assert.equal(startFolder(folders, '/gone')?.cwd, '/one');
   assert.equal(startFolder(folders, undefined)?.cwd, '/one');
   assert.equal(startFolder([], '/one'), undefined);
+  const both = libraryFolders([session('claude', '/w'), session('codex', '/w', { vendor: 'codex' })]);
+  assert.equal(startFolder(both, '/w', 'codex')?.key, 'codex:/w', "a Codex session's folder opens on Codex's notes");
+  assert.equal(startFolder(both, '/w', 'claude')?.key, 'claude:/w');
+  assert.equal(startFolder(both, '/w', 'fake')?.key, 'claude:/w', "the test double's are Claude's");
 });

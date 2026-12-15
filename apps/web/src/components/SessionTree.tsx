@@ -459,6 +459,7 @@ export const SessionTree = memo(function SessionTree({ onNew, onEnd, onResume, o
   // The folder of the session the user is at.
   const activeId = useWorkspace((state) => state.panes.find((pane) => pane.id === state.active)?.sessionId);
   const activeCwd = useLive((all) => (activeId ? all.byId.get(activeId)?.cwd : undefined));
+  const activeVendor = useLive((all) => (activeId ? all.byId.get(activeId)?.vendor : undefined));
   const folder = (group: FolderGroup) => (
     <Box key={group.cwd} role="group" aria-label={group.label}>
       {/* The rows keep their own distance from the folder's name; a folder stands further from the one before. */}
@@ -554,7 +555,7 @@ export const SessionTree = memo(function SessionTree({ onNew, onEnd, onResume, o
           </Box>
         )}
       </Box>
-      <LibraryButtons sessions={sessions} activeCwd={activeCwd} />
+      <LibraryButtons sessions={sessions} active={activeCwd !== undefined && activeVendor !== undefined ? { cwd: activeCwd, vendor: activeVendor } : undefined} />
     </Box>
   );
 });

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { CLAUDE_MODEL_ALIASES, type CliModels, type ComposeResult, type ConversationEntry, type ConversationServerMessage, type ConversationTurn, type DelegationInfo, type EntryDetail, type EnvReport, type LatestWords, type SessionInfo } from '@agenthouse/protocol';
+import { CLAUDE_MODEL_ALIASES, type CliModels, type ComposeResult, type ConversationEntry, type ConversationServerMessage, type ConversationTurn, type DelegationInfo, type EntryDetail, type EnvReport, type LatestWords, type MemoryFile, type SessionInfo, type SkillInfo, type TextFile } from '@agenthouse/protocol';
 import { isThreadId } from '../src/codex/rollout';
 import { eventually, installFakeCodex, login, openSocket, plain, request, screenText, sleep, startServer, waitFor, type Socket, type TestServer } from './helpers';
 
@@ -13,6 +13,10 @@ const scratch = mkdtempSync(path.join(os.tmpdir(), 'agenthouse-codex-'));
 const home = path.join(scratch, 'codex-home');
 process.env.CODEX_HOME = home;
 process.env.CLAUDE_CONFIG_DIR = path.join(scratch, 'claude-config');
+// The user's own folder, where Codex has skills too (`.agents/skills`): never the real one.
+const userHome = path.join(scratch, 'user-home');
+process.env.USERPROFILE = userHome;
+process.env.HOME = userHome;
 const bin = path.join(scratch, 'bin');
 installFakeCodex(bin);
 
@@ -429,6 +433,50 @@ describe('a Codex session', () => {
     term.close();
     lead.ws?.close();
     events.ws?.close();
+  });
+
+  test("its notes are Codex's: the AGENTS.md files it reads, and the skills its conversation was given", async () => {
+    const project = path.join(scratch, 'notes-project');
+    const folder = path.join(project, 'web');
+    mkdirSync(path.join(project, '.git'), { recursive: true });
+    mkdirSync(path.join(folder, '.agents', 'skills', 'ping'), { recursive: true });
+    writeFileSync(path.join(project, 'AGENTS.md'), 'Be brief.');
+    writeFileSync(path.join(folder, '.agents', 'skills', 'ping', 'SKILL.md'), ['---', 'name: ping', 'description: Replies with pong.', '---', 'Reply with pong.'].join('\n'));
+    mkdirSync(path.join(userHome, '.agents', 'skills', 'mine'), { recursive: true });
+    writeFileSync(path.join(userHome, '.agents', 'skills', 'mine', 'SKILL.md'), ['---', 'name: mine', "description: The user's own.", '---', 'Do it my way.'].join('\n'));
+    const session = await create({ cwd: folder });
+    await idle(session.id);
+    const at = (route: string) => `/api/sessions/${session.id}/${route}`;
+    const skillsNow = async () => ((await request(app.port, 'GET', at('skills'), { headers })).json as { skills: SkillInfo[] }).skills.map((s) => [s.name, s.source, s.editable, s.about]);
+    // Before its first turn it has no file: what lies in its folders is listed, as its header says.
+    assert.deepEqual(await skillsNow(), [
+      ['ping', 'project', true, 'Replies with pong.'],
+      ['mine', 'user', true, "The user's own."],
+    ]);
+    const since = Date.now();
+    await compose(session.id, 'hello');
+    await turnOver(session.id, since);
+    await until(session.id, (s) => s.transcripts.length === 1);
+    assert.deepEqual(
+      await skillsNow(),
+      [
+        ['ping', 'project', true, 'a skill the stand-in found'],
+        ['mine', 'user', true, 'a skill the stand-in found'],
+      ],
+      'then as its conversation was given it',
+    );
+
+    const id = encodeURIComponent('project:../AGENTS.md');
+    const files = ((await request(app.port, 'GET', at('memory'), { headers })).json as { files: MemoryFile[] }).files;
+    assert.deepEqual(files.map((f) => [f.id, f.kind, f.scope, f.name]), [['project:../AGENTS.md', 'instructions', 'project', '../AGENTS.md']], "the project's, from its root down; there is none of the user's");
+    const loaded = (await request(app.port, 'GET', at(`memory/${id}`), { headers })).json as TextFile;
+    assert.equal(loaded.text, 'Be brief.');
+    assert.equal((await request(app.port, 'PUT', at(`memory/${id}`), { headers, body: { text: 'Be briefer.', version: loaded.version } })).status, 200);
+    assert.equal(readFileSync(path.join(project, 'AGENTS.md'), 'utf8'), 'Be briefer.');
+    assert.match(((await request(app.port, 'GET', at('skills/ping'), { headers })).json as TextFile).text, /Reply with pong/);
+    // Claude's notes are not read through a Codex session.
+    assert.equal((await request(app.port, 'GET', at('memory/project'), { headers })).status, 404);
+    await request(app.port, 'DELETE', `/api/sessions/${session.id}`, { headers });
   });
 });
 

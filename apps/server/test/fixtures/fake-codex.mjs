@@ -9,7 +9,8 @@
 //    one, which tells no state (before 0.163.0).
 //  - It writes the conversation's file under CODEX_HOME as Codex does, from the first turn on,
 //    and `resume <id>` goes on in the file that conversation has. Without CODEX_HOME it writes
-//    nothing: tests point it at a temporary folder, never at ~/.codex.
+//    nothing: tests point it at a temporary folder, never at ~/.codex. The file begins, as
+//    Codex's does, with the skills the conversation was given (see skillsListing).
 //  - A paste is keys to it, as on Windows: it shows them a moment after the last one, and an
 //    Enter that comes too soon after them is a line of the paste, not the end of the prompt.
 // What a prompt holds decides the turn: "tool" runs a command, "patch" changes a file,
@@ -19,6 +20,7 @@
 // start whether the folder is trusted, until a key is pressed.
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const VERSION = process.env.FAKE_CODEX_VERSION || '0.174.0';
@@ -124,6 +126,26 @@ let ordinal = 0;
 let total = { input_tokens: 0, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 0 };
 let settingsTold = false;
 
+/**
+ * The skills a conversation is given, as Codex lists them for the model in a developer message
+ * near the start of its file: the folders they lie in, then a line each. The stand-in's are those
+ * of its folder's `.agents/skills`, its home's `skills` and the user's `.agents/skills`, a folder each
+ * with a SKILL.md, named by the folder.
+ */
+function skillsListing() {
+  const roots = [path.join(process.cwd(), '.agents', 'skills'), path.join(home, 'skills'), path.join(os.homedir(), '.agents', 'skills')];
+  const lines = roots.flatMap((root, i) => {
+    let names = [];
+    try {
+      names = readdirSync(root).filter((name) => existsSync(path.join(root, name, 'SKILL.md')));
+    } catch {
+      // no such folder
+    }
+    return names.map((name) => `- ${name}: a skill the stand-in found (file: r${i}/${name}/SKILL.md)`);
+  });
+  return ['<skills_instructions>', '## Skills', '### Skill roots', ...roots.map((root, i) => `- \`r${i}\` = \`${root.replace(/\\/g, '/')}\``), '### Available skills', ...lines, '</skills_instructions>'].join('\n');
+}
+
 function write(type, payload) {
   if (!home) return;
   if (!file) {
@@ -134,6 +156,7 @@ function write(type, payload) {
       file,
       `${JSON.stringify({ timestamp: new Date().toISOString(), ordinal: (ordinal += 1) - 1, type: 'session_meta', payload: { session_id: thread, id: thread, timestamp: new Date().toISOString(), cwd: process.cwd(), originator: 'codex-tui', cli_version: VERSION, source: 'cli', model_provider: 'openai', history_mode: 'paginated' } })}\n`,
     );
+    appendFileSync(file, `${JSON.stringify({ timestamp: new Date().toISOString(), ordinal: (ordinal += 1) - 1, type: 'response_item', payload: { type: 'message', role: 'developer', content: [{ type: 'input_text', text: skillsListing() }] } })}\n`);
   }
   appendFileSync(file, `${JSON.stringify({ timestamp: new Date().toISOString(), ordinal: (ordinal += 1) - 1, type, payload })}\n`);
 }

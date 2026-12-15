@@ -257,7 +257,7 @@ export const ko = {
   skillSource: { project: '프로젝트', user: '사용자', plugin: '플러그인', builtin: '기본' } satisfies Record<SkillInfo['source'], string>,
   skillUsed: '사용함',
   noSkills: '스킬 목록 없음',
-  // What Claude reads into a session by itself: the user's instructions, and the notes it keeps for the project.
+  // What the CLI reads into a session by itself: the user's instructions, and the notes Claude keeps for the project.
   memory: '메모리',
   memoryKind: { instructions: '지침', memory: '자동 메모리' } satisfies Record<MemoryFile['kind'], string>,
   memoryScope: { user: '사용자', project: '프로젝트', local: '로컬' } satisfies Record<MemoryFile['scope'], string>,
