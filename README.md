@@ -2,7 +2,7 @@
 
 English · [한국어](README.ko.md)
 
-A local web console that runs several Claude Code sessions side by side in real browser terminals and shows, at a glance, what each one is doing.
+A local web console that runs several Claude Code and Codex CLI sessions side by side in real terminals and shows, at a glance, what each one is doing. It opens in a browser tab or as a desktop app.
 
 ![The workspace: the session tree on the left, one session's conversation in the middle, another session's terminal on the right](screenshots/workspace.png)
 
@@ -10,7 +10,7 @@ A local web console that runs several Claude Code sessions side by side in real 
 
 ### Workspace
 
-- **Real terminals in the browser**: your installed Claude Code, as it is, signed in with your own account. As in Windows Terminal, `Ctrl+C` copies a selection and `Ctrl+V` pastes.
+- **Real terminals**: your installed Claude Code or Codex CLI, as it is, signed in with your own account. As in Windows Terminal, `Ctrl+C` copies a selection and `Ctrl+V` pastes.
 - **Tabs and free splits**: a pane holds several sessions as tabs, and the room splits into up to six panes, side by side or one above the other. Drag a session to place it, and the gap between two panes to resize them.
 - **Session tree**: each session shows whether it is working, waiting for an approval or idle, and under it what it started: sub-agents, background commands and scheduled prompts (`/loop`).
 - **Conversation view**: instead of the terminal, the prompts, replies, tool calls and sub-agents, with model, effort and tokens per turn.
@@ -59,10 +59,11 @@ The same page in a window of its own instead of a browser tab. The servers and t
 - Uses the CLI exactly as installed: no reinstall, no PATH changes.
 - Never reads credential files and never proxies model traffic.
 - Observes a Claude Code session through hooks and a status line passed to that session alone with `--settings`. Your settings files are not changed.
+- Observes a Codex CLI session through what Codex tells its terminal and the conversation file it keeps. It is given no hook, and its settings files are not changed either.
 
 ## Run
 
-Needs Node.js 20.19+ or 22.12+, pnpm, and Claude Code installed and logged in.
+Needs Node.js 20.19+ or 22.12+, pnpm, and Claude Code or the Codex CLI, installed and logged in.
 
 ```sh
 pnpm install
