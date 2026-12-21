@@ -3,7 +3,7 @@
 // work that ended. Which sessions those are is notify.ts's to say.
 import { useCallback, useEffect, useRef } from 'react';
 import type { SessionInfo, StatusValue } from '@agenthouse/protocol';
-import { statusText } from '../components/Details';
+import { statusText } from '../components/parts/Details';
 import { comeForward } from '../desktop';
 import { t } from '../strings';
 import { finished, statusesOf } from './notify';

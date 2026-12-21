@@ -35,7 +35,7 @@ const hold = (frame: Frame, beats: number): Frame[] => Array.from({ length: beat
 const RISING: Frame[] = [...hold({ y: 1, opacity: 0.5 }, 2), ...hold(AS_DRAWN, 2), ...hold({ x: 1, y: -1, opacity: 0.7 }, 2), ...hold({ x: 1, y: -2, opacity: 0.3 }, 2)];
 
 /**
- * Every part of the page that moves, with its round. A character is drawn in `components/Character.tsx`,
+ * Every part of the page that moves, with its round. A character is drawn in `components/parts/Character.tsx`,
  * and what its mood adds beside it; the mark of work is the dot of a status that says something runs.
  */
 export const PARTS: readonly Part[] = [

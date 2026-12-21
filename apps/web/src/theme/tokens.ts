@@ -193,7 +193,7 @@ export const BASE_TIMING = { timeout: BASE_MS, easing: EASING } as const;
 /**
  * For what is moved by the Web Animations API, which takes numbers: how long a thing takes to glide
  * to another place of its screen, and one that is new there to come in. Whoever starts either asks
- * first whether the system wants less motion (`components/glide.ts`).
+ * first whether the system wants less motion (`components/parts/glide.ts`).
  */
 export const MOVE = { duration: 420, easing: EASING } as const;
 export const COME = { duration: BASE_MS, easing: EASING } as const;
